@@ -121,8 +121,16 @@ lazy val websocketTests = projectMatrix
       "org.scalameta" %% "munit"                    % munitV % Test
     )
   )
-  .jvmPlatform(scalaVersions = Seq(scalaV), settings = Seq(run / fork := true, run / javaOptions += "-Dstdout.encoding=UTF-8"))
-  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = Seq(
+    run / fork := true,
+    run / javaOptions += "-Dstdout.encoding=UTF-8",
+    Compile / mainClass := Some("com.anjunar.scalaee.websocket.tests.server.TestServer")
+  ))
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking ++ Seq(
+    // The test server (websocket-tests/.../server/TestServer.scala) as the linked program's main.
+    Compile / scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("com.anjunar.scalaee.websocket.tests.server.TestServer")
+  ))
 
 // The program that runs MiMa and TASTy-MiMa for `apiCheck` (project/ApiCheck.scala), in its own JVM, copied from Scala
 // EE Servlet. TASTy-MiMa reads the TASTy of Scala 3.9 and 3.10 only with tasty-query 1.10.0, whose own TASTy needs Scala
