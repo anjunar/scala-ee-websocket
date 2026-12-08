@@ -68,9 +68,10 @@ lazy val apiBaselineSettings = Seq(
 /** Node.js on the JavaScript backend: CommonJS, so that Scala EE Servlet's `@JSImport("node:http")` links. */
 lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.CommonJSModule)))
 
-// Scala EE Servlet: 1.0.0 from the local Ivy repository until its 1.1 brings the upgrade seam of A-S5 (F-AS10:
-// writes that report completion, reads that report errors, an idle time-out, a shutdown hook); then 1.1.0-SNAPSHOT.
-lazy val servletV = "1.0.0"
+// Scala EE Servlet 1.1, for its upgrade seam (A-S5, F-AS10: `ProtocolUpgrade`, writes that report completion, reads
+// that report errors, an idle time-out, a shutdown hook; Servlet dd95d76). Its snapshot from the local Ivy repository
+// until the family's 1.1 is released.
+lazy val servletV = "1.1.0-SNAPSHOT"
 lazy val cdiV     = "1.0.0"
 lazy val munitV   = "1.2.0"
 
@@ -98,10 +99,7 @@ lazy val websocket = projectMatrix
   .settings(
     name                := "scala-ee-websocket",
     reflectionScope     := ReflectionScope.Annotated,
-    libraryDependencies += "com.anjunar" %% "scala-ee-servlet" % servletV,
-    // The adapter to Servlet's upgrade seam: the real one on 1.1, a placeholder that refuses handshakes on 1.0.
-    Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "websocket" / "src" / "main" /
-      (if (servletV.startsWith("1.0")) "scala-servlet-1.0" else "scala-servlet-1.1")
+    libraryDependencies += "com.anjunar" %% "scala-ee-servlet" % servletV
   )
   .jvmPlatform(scalaVersions = Seq(scalaV), settings = apiBaselineSettings)
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
@@ -117,9 +115,6 @@ lazy val websocketTests = projectMatrix
   .settings(
     name                := "scala-ee-websocket-tests",
     notPublished,
-    // The tests through the container need Servlet 1.1's upgrade seam.
-    Test / unmanagedSourceDirectories ++= (if (servletV.startsWith("1.0")) Nil
-      else Seq((ThisBuild / baseDirectory).value / "websocket-tests" / "src" / "test" / "scala-servlet-1.1")),
     reflectionScope     := ReflectionScope.Annotated,
     libraryDependencies ++= Seq(
       "com.anjunar"   %% "scala-ee-servlet-testkit" % servletV,
@@ -156,10 +151,7 @@ lazy val websocketCdiTests = projectMatrix
       "org.scalameta" %% "munit"                    % munitV % Test
     ),
     // The container on the compile class path, as Scala EE Servlet's CDI program has it: Scala.js links Compile's.
-    libraryDependencies ~= (_.map(m => if (m.name == "scala-ee-cdi-runtime") m.withConfigurations(None) else m)),
-    // The tests need Servlet 1.1's upgrade seam.
-    Test / unmanagedSourceDirectories ++= (if (servletV.startsWith("1.0")) Nil
-      else Seq((ThisBuild / baseDirectory).value / "websocket-cdi-tests" / "src" / "test" / "scala-servlet-1.1"))
+    libraryDependencies ~= (_.map(m => if (m.name == "scala-ee-cdi-runtime") m.withConfigurations(None) else m))
   )
   .jvmPlatform(scalaVersions = Seq(scalaV))
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)

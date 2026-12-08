@@ -44,7 +44,8 @@ class QuietEndpoint:
 class WhoConfigurator extends ServerEndpointConfig.Configurator:
   override def modifyHandshake(config: ServerEndpointConfig, request: HandshakeRequest, response: HandshakeResponse): Unit =
     config.userProperties.update("who", request.header("X-Who").getOrElse("nobody"))
-    response.setHeader("X-Who-Seen", "yes")
+    // The header map ignores the case of names, on every platform.
+    response.setHeader("X-Who-Seen", if request.headers.get("x-wHO").isDefined then "yes" else "no")
 
 @ServerEndpoint(value = "/who", configurator = classOf[WhoConfigurator])
 class WhoEndpoint:

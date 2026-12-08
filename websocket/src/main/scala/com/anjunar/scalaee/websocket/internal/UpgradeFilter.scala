@@ -126,10 +126,11 @@ private[websocket] object UpgradeFilter:
     def setHeader(name: String, value: String): Unit = response.setHeader(name, value)
     def addHeader(name: String, value: String): Unit = response.addHeader(name, value)
 
-  /** A map whose lookups ignore the case of the key, as HTTP's header names do. */
+  /** A map whose lookups ignore the case of the key, as HTTP's header names do (ASCII: Scala.js has no `Locale`). */
   final class CaseInsensitiveMap(underlying: Map[String, Seq[String]]) extends Map[String, Seq[String]]:
-    private val lower = underlying.map((k, v) => k.toLowerCase(java.util.Locale.ROOT) -> (k, v))
-    def get(key: String): Option[Seq[String]] = lower.get(key.toLowerCase(java.util.Locale.ROOT)).map(_._2)
+    private def lowered(s: String): String = s.map(c => if c >= 'A' && c <= 'Z' then (c + 32).toChar else c)
+    private val lower = underlying.map((k, v) => lowered(k) -> (k, v))
+    def get(key: String): Option[Seq[String]] = lower.get(lowered(key)).map(_._2)
     def iterator: Iterator[(String, Seq[String])] = underlying.iterator
     def removed(key: String): Map[String, Seq[String]] =
       new CaseInsensitiveMap(underlying.filterNot(_._1.equalsIgnoreCase(key)))
