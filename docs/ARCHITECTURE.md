@@ -257,7 +257,7 @@ Reflection's dispatchers, reports failures and releases the instance.
 
 | Id | Question | Recommendation |
 |---|---|---|
-| Q-W1 | Activate a CDI request context around each callback? | Not now: Jakarta on Weld does not either, and the stack's endpoints use application-scoped beans; add it if phase C4 shows a need |
+| Q-W1 | Activate a CDI request context around each callback? | **Decided** as recommended on 2026-12-08, under the owner's delegation of that day ("Kläre so viel wie möglich selbst … nur wenn es wirklich harte Entscheidungen sind bitte fragen"): not now. Jakarta on Weld does not either, and the stack's endpoints use application-scoped beans; it is added if phase C4 shows a need |
 | Q-W2 | Autobahn needs Python 2.7 (no Docker or WSL on the owner's machine) | **Decided** by the owner on 2026-12-08 ("sonst installieren"): Python 2.7.18 from python.org, its MSI unpacked (`msiexec /a`) into the session's scratch folder, not installed; `autobahntestsuite` 25.10.1 from PyPI with its pinned dependencies, without the C accelerators `wsaccel` and `ujson`, which need a compiler (Autobahn then validates UTF-8 in Python) |
 
 ## 10. Requests to siblings
@@ -271,4 +271,4 @@ Reflection's dispatchers, reports failures and releases the instance.
 | Date | What |
 |---|---|
 | 2026-12-08 | Repository created; draft 0.1; API, protocol, endpoint model and filter written; 35 unit tests green on the JVM and Node.js against Servlet 1.0.0 with the placeholder seam |
-| 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now |
+| 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now. Q-W1 decided as recommended (not now); no question is open |
