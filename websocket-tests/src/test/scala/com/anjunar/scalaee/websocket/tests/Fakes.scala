@@ -47,7 +47,11 @@ final class FakeTransport extends Transport:
       end()
 
   /** The frames written so far, parsed as a client parses them (unmasked). */
-  def frames: Seq[(Int, Array[Byte])] =
+  def frames: Seq[(Int, Array[Byte])] = ServerFrames.parse(written.toSeq)
+
+/** What a server wrote, as a client reads it. */
+object ServerFrames:
+  def parse(chunks: Seq[Array[Byte]]): Seq[(Int, Array[Byte])] =
     val out = mutable.ArrayBuffer.empty[(Int, Array[Byte])]
     var op  = 0
     val buf = new ByteBuffer(16)
@@ -59,8 +63,15 @@ final class FakeTransport extends Transport:
       ,
       requireMask = false
     )
-    written.foreach(parser.feed)
+    chunks.foreach(parser.feed)
     out.toSeq
+
+  /** `<opcode> <text>` for a data frame, `close <code> <reason>` for a close frame (`close` when it is empty). */
+  def render(chunks: Seq[Array[Byte]]): Seq[String] = parse(chunks).map { (op, p) =>
+    if op == Opcode.Close then
+      if p.isEmpty then "close" else s"close ${((p(0) & 0xff) << 8) | (p(1) & 0xff)} ${new String(p.drop(2), "UTF-8")}".trim
+    else s"$op ${new String(p, "UTF-8")}"
+  }
 
 /** Timers run by the test. */
 final class ManualTimers extends Timers:

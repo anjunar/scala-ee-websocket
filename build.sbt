@@ -8,6 +8,8 @@
 //                    model from Scala EE Reflection's descriptors. JVM and Scala.js (Node.js).
 //   websocket-tests  the unit tests (MUnit, JVM and Node.js) and the test servers: the echo server Autobahn's fuzzing
 //                    client talks to, the browser check's server (8). Not published.
+//   websocket-cdi-tests  endpoints and configurators as CDI beans, through Scala EE Servlet's CDI integration (5.5).
+//                    Not published.
 //   api-check        the API check's tool and its fixtures (project/ApiCheck.scala). Not published.
 //
 // Checks
@@ -115,6 +117,9 @@ lazy val websocketTests = projectMatrix
   .settings(
     name                := "scala-ee-websocket-tests",
     notPublished,
+    // The tests through the container need Servlet 1.1's upgrade seam.
+    Test / unmanagedSourceDirectories ++= (if (servletV.startsWith("1.0")) Nil
+      else Seq((ThisBuild / baseDirectory).value / "websocket-tests" / "src" / "test" / "scala-servlet-1.1")),
     reflectionScope     := ReflectionScope.Annotated,
     libraryDependencies ++= Seq(
       "com.anjunar"   %% "scala-ee-servlet-testkit" % servletV,
@@ -131,6 +136,33 @@ lazy val websocketTests = projectMatrix
     Compile / scalaJSUseMainModuleInitializer := true,
     Compile / mainClass := Some("com.anjunar.scalaee.websocket.tests.server.TestServer")
   ))
+
+/** Endpoints and configurators as CDI beans (5.5): an application of Scala EE CDI's with Scala EE Servlet's CDI
+  * integration, tested through the container on the in-memory engine, on the JVM and Node.js. Not published.
+  */
+lazy val websocketCdiTests = projectMatrix
+  .in(file("websocket-cdi-tests"))
+  .withId("websocketCdiTests")
+  .dependsOn(websocket)
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(
+    name            := "scala-ee-websocket-cdi-tests",
+    notPublished,
+    reflectionScope := ReflectionScope.All,
+    cdiApplication  := true,
+    libraryDependencies ++= Seq(
+      "com.anjunar"   %% "scala-ee-servlet-cdi"     % servletV,
+      "com.anjunar"   %% "scala-ee-servlet-testkit" % servletV,
+      "org.scalameta" %% "munit"                    % munitV % Test
+    ),
+    // The container on the compile class path, as Scala EE Servlet's CDI program has it: Scala.js links Compile's.
+    libraryDependencies ~= (_.map(m => if (m.name == "scala-ee-cdi-runtime") m.withConfigurations(None) else m)),
+    // The tests need Servlet 1.1's upgrade seam.
+    Test / unmanagedSourceDirectories ++= (if (servletV.startsWith("1.0")) Nil
+      else Seq((ThisBuild / baseDirectory).value / "websocket-cdi-tests" / "src" / "test" / "scala-servlet-1.1"))
+  )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
 
 // The program that runs MiMa and TASTy-MiMa for `apiCheck` (project/ApiCheck.scala), in its own JVM, copied from Scala
 // EE Servlet. TASTy-MiMa reads the TASTy of Scala 3.9 and 3.10 only with tasty-query 1.10.0, whose own TASTy needs Scala
@@ -157,7 +189,7 @@ lazy val publishedProjects = Seq("websocketApi", "websocketApiJS", "websocket", 
 
 lazy val root = project
   .in(file("."))
-  .aggregate((websocketApi.projectRefs ++ websocket.projectRefs ++ websocketTests.projectRefs)*)
+  .aggregate((websocketApi.projectRefs ++ websocket.projectRefs ++ websocketTests.projectRefs ++ websocketCdiTests.projectRefs)*)
   .settings(
     name := "scala-ee-websocket-root",
     notPublished,

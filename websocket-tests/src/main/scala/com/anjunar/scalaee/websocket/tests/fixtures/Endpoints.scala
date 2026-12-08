@@ -44,6 +44,7 @@ class QuietEndpoint:
 class WhoConfigurator extends ServerEndpointConfig.Configurator:
   override def modifyHandshake(config: ServerEndpointConfig, request: HandshakeRequest, response: HandshakeResponse): Unit =
     config.userProperties.update("who", request.header("X-Who").getOrElse("nobody"))
+    response.setHeader("X-Who-Seen", "yes")
 
 @ServerEndpoint(value = "/who", configurator = classOf[WhoConfigurator])
 class WhoEndpoint:

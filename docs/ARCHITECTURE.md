@@ -58,6 +58,7 @@ Node.js. The licence is MIT. Nothing is pushed or published without the owner.
 | `websocket-api/` | `scala-ee-websocket-api` | `scala-ee-servlet-api` (for `HttpSession`, `UserPrincipal`), Reflection | JVM, Scala.js |
 | `websocket/` | `scala-ee-websocket` | the API, `scala-ee-servlet` (the container, the HTTP core's seam) | JVM, Scala.js (Node.js) |
 | `websocket-tests/` | not published | the above, MUnit | JVM, Node.js |
+| `websocket-cdi-tests/` | not published | the above, `scala-ee-servlet-cdi`, Scala EE CDI's plug-in | JVM, Node.js |
 
 Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.0.1, Servlet 1.0.0 until its 1.1 brings the seam of 6.3
 (A-S5), then 1.1.0-SNAPSHOT. The version is `1.1.0-SNAPSHOT`, the family's line; the first release is the family's 1.1.
@@ -198,9 +199,11 @@ never run while it is held.
 
 `addEndpoint(ClassDescriptor)`, `addEndpoints`, `discover()` / `discover(packages*)` (Reflection's
 `annotatedWith[ServerEndpoint]`), `setMaxMessageSize`, `setCloseTimeout`, `setIdleTimeout`, `install(info)`. `install`
-adds the filter `scala-ee-websocket` mapped to `/*` for requests; filters added before it run before it (the stack's
-security filter, so the session's principal is restored when the configurator reads it). A request without
-`Upgrade: websocket`, or on no endpoint's path, goes on along the chain.
+adds the filter `scala-ee-websocket` mapped to `/*` for requests; filters added before it run before it.
+`scala-ee-security` maps its filter first on every path for requests (its thread, 2026-12-08), so a handshake has the
+caller in `HandshakeRequest.userPrincipal`; the stack's handshake reads its own session attribute, which security does
+not touch. A request without `Upgrade: websocket`, or on no endpoint's path, goes on along the chain; with no servlet
+mapped, the container's built-in default servlet answers it with 404, so a deployment needs no servlet of its own (`ContainerSuite` deploys none).
 
 ### 7.2 A connection
 
@@ -213,9 +216,20 @@ Reflection's dispatchers, reports failures and releases the instance.
   FIPS 180's SHA-1 vectors, UTF-8 edge cases), the connection on an in-memory transport (fragments, pings, every way of
   closing, every violation and its code, the time-outs, the shutdown hook), the endpoint model (callbacks and their
   arguments, WS101 to WS107, discovery) and a connection's life through `EndpointSession`.
-* **End to end** (after A-S5): the handshake through the container, on both engines; a browser (Playwright, Chromium
-  and Firefox) against a test server; Autobahn's fuzzing client against an echo endpoint, the cases for text frames
-  and closing (1.1, 2, 3, 4, 5, 6, 7; not 1.2 and 9.2's binary echo, not 12 and 13's compression).
+* **Through the container** (after A-S5; `websocket-tests/src/test/scala-servlet-1.1`, MUnit on the JVM and Node.js):
+  the handshake and its refusals, the configurator's headers, messages both ways, the close and idle time-outs, the
+  server's stop, violations and a client that goes away, on Scala EE Servlet's in-memory engine.
+* **CDI** (after A-S5; `websocket-cdi-tests`): an endpoint and its configurator created through CDI's `Unmanaged` with
+  injection, `@PostConstruct` and `@PreDestroy`, with the CDI integration installed before and after; an endpoint that
+  is an application-scoped bean shared by every connection.
+* **A browser** (after A-S5; `websocket-tests/browser/browser-check.mjs`): Chromium, Firefox and WebKit through
+  Playwright against the test server (`TestServer`) on the JVM's engine and Node's: a login in the HTTP session that the
+  handshake reads, messages with characters outside the BMP, 100 messages in order, the limit (1009), the endpoint's
+  close (1008), a failing method (1011), an unknown path, an anonymous connection.
+* **Autobahn** (after A-S5; `websocket-tests/autobahn/run-autobahn.ps1`): Autobahn's fuzzing client (wstest) against
+  the test server's `/echo` on both engines, the cases for text frames and closing (1.1, 2, 3, 4, 5, 6, 7, 9.1, 10;
+  not 1.2 and 9.2's binary echo, not 12 and 13's compression), 245 cases. Checked against wstest's own echo server:
+  236 OK, 6 NON-STRICT, 3 INFORMATIONAL.
 
 ## 9. Decisions and open questions
 
@@ -230,7 +244,7 @@ Reflection's dispatchers, reports failures and releases the instance.
 | Id | Question | Recommendation |
 |---|---|---|
 | Q-W1 | Activate a CDI request context around each callback? | Not now: Jakarta on Weld does not either, and the stack's endpoints use application-scoped beans; add it if phase C4 shows a need |
-| Q-W2 | Autobahn needs Python 2.7 (no Docker or WSL on the owner's machine) | Asked on 2026-12-08: Python 2.7.18 unpacked into the scratch folder and `autobahntestsuite` from PyPI |
+| Q-W2 | Autobahn needs Python 2.7 (no Docker or WSL on the owner's machine) | **Decided** by the owner on 2026-12-08 ("sonst installieren"): Python 2.7.18 from python.org, its MSI unpacked (`msiexec /a`) into the session's scratch folder, not installed; `autobahntestsuite` 25.10.1 from PyPI with its pinned dependencies, without the C accelerators `wsaccel` and `ujson`, which need a compiler (Autobahn then validates UTF-8 in Python) |
 
 ## 10. Requests to siblings
 
