@@ -1,0 +1,245 @@
+# Scala EE WebSocket: architecture
+
+Draft 0.1, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
+open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
+
+## 1. Purpose and scope
+
+The Anjunar stack has two Jakarta WebSocket endpoints (`features/adventure/rest/…/AdventureSocket.scala` and
+`AdventureCanonSocket.scala`), served today by Undertow's `undertow-websockets-jsr`. When the stack moves to Scala EE
+they move with it: the handshake reads the principal from the HTTP session, and the session lives in Scala EE Servlet's
+store then (audit F-AS16). This member gives them RFC 6455 on Scala EE Servlet's upgrade seam, on the JVM and on
+Node.js, with an endpoint API after Jakarta WebSocket's annotated server endpoints.
+
+**Only what the two endpoints need** (the plan's A-W2): open, text messages with `maxMessageSize`, close, error,
+`sendText`, `close(reason)`, a handshake hook that sees the headers and the session, a path variable, endpoints as CDI
+beans. Left out on purpose, each an addition later if an application needs it:
+
+| Left out | Why / what happens instead |
+|---|---|
+| A client (`ContainerProvider`, `@ClientEndpoint`) | The stack's browser code uses the browser's `WebSocket` |
+| Binary messages in the API, `sendBinary` | The protocol reads them (6.2); an endpoint answers one with 1003, as Jakarta does without a binary handler |
+| Subprotocols, extensions (permessage-deflate) | Not negotiated: the 101 names none, so the client sends plain frames |
+| Encoders and decoders, partial messages, `@OnMessage` results | The stack sends JSON strings it encodes itself |
+| `getBasicRemote` / `getAsyncRemote`, pings from the server, `setMaxIdleTimeout` per session | `Session.sendText` returns a `Future` (5.3); the deployment's idle time-out (6.4) |
+| Programmatic endpoints (`Endpoint`, `ServerApplicationConfig`), `ServerContainer.addEndpoint` at run time | `WebSocketDeploymentInfo.addEndpoint` or `discover()` (7.1) |
+| `checkOrigin`, refusing a handshake from the configurator | The stack admits after the 101 and closes with 1008 and a reason the client shows |
+
+## 2. The owner's rules, as they apply here
+
+As in every member: the concepts and ergonomics of Jakarta EE, not its API (an experienced Java EE developer finds
+`@ServerEndpoint`, `@OnMessage(maxMessageSize)`, `Session`, `CloseReason`, `ServerEndpointConfig.Configurator` in the
+same roles); Scala types in the API (`Option`, `Future`, `Map`, no `null`); application code is called only through
+Scala EE Reflection's generated dispatchers; only Scala annotations; closed world, no class-path scanning; JVM and
+Node.js. The licence is MIT. Nothing is pushed or published without the owner.
+
+## 3. What the stack uses, and where it goes
+
+| Jakarta WebSocket in the stack | Scala EE WebSocket |
+|---|---|
+| `@ServerEndpoint(value = "/service/adventure/play", configurator = classOf[AdventureHandshake])` | The same annotation, `com.anjunar.scalaee.websocket.ServerEndpoint` (5.1) |
+| `/service/adventure/canon/playtest/{revision}`, `@PathParam("revision") revision: String` | The same (5.2) |
+| `ServerEndpointConfig.Configurator.modifyHandshake(config, request, response)` | The same signature (5.4); `config.userProperties` is per handshake here, so the stack's admission no longer races between two handshakes |
+| `request.getHeaders.get(name)`, `request.getHttpSession` | `request.headers` / `request.header(name)`, `request.httpSession: Option[HttpSession]` |
+| `config.getEndpointClass` (for `EndpointPolicy.declaredOn`) | `config.endpointClass: ClassDescriptor[?]`, with its annotations |
+| `@OnOpen def open(session: Session)`, `session.getUserProperties.get(key)` | `@OnOpen`, `session.userProperties.get(key)` |
+| `@OnMessage(maxMessageSize = 16384L) def message(text: String)` | The same (5.3) |
+| `@OnClose`, `@OnError def failed(error: Throwable)` | The same |
+| `session.getBasicRemote.sendText(text)` inside `session.synchronized`, `IOException` caught | `session.sendText(text): Future[Unit]`; thread-safe, so the `synchronized` can go (5.3) |
+| `session.close(new CloseReason(CloseCodes.VIOLATED_POLICY, reason))`, `session.isOpen` | `session.close(CloseReason(CloseCodes.ViolatedPolicy, reason))`, `session.isOpen` |
+| `WebSocketDeploymentInfo().addEndpoint(classOf[…])` as a servlet context attribute; `setDispatchToWorkerThread(true)` | `WebSocketDeploymentInfo().addEndpoint(Reflection.of[…]).install(info)` (7.1); on the JVM every connection reads on its own virtual thread already, so a handler may block |
+| `RuntimeContext.getBean(classOf[AdventurePlay])` in the endpoint | Unchanged, or constructor injection: the endpoint is created by the deployment's class instance factory, a CDI bean with Scala EE Servlet's CDI integration (5.5) |
+
+## 4. Modules
+
+| Module | Artifact | Depends on | Platforms |
+|---|---|---|---|
+| `websocket-api/` | `scala-ee-websocket-api` | `scala-ee-servlet-api` (for `HttpSession`, `UserPrincipal`), Reflection | JVM, Scala.js |
+| `websocket/` | `scala-ee-websocket` | the API, `scala-ee-servlet` (the container, the HTTP core's seam) | JVM, Scala.js (Node.js) |
+| `websocket-tests/` | not published | the above, MUnit | JVM, Node.js |
+
+Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.0.1, Servlet 1.0.0 until its 1.1 brings the seam of 6.3
+(A-S5), then 1.1.0-SNAPSHOT. The version is `1.1.0-SNAPSHOT`, the family's line; the first release is the family's 1.1.
+The adapter to Servlet's seam lives in `websocket/src/main/scala-servlet-1.1/` and is compiled when `servletV` is 1.1;
+on 1.0 a placeholder in `scala-servlet-1.0/` refuses handshakes, so that everything else is built and tested meanwhile.
+
+## 5. The API (`com.anjunar.scalaee.websocket`)
+
+### 5.1 Annotations
+
+`@ServerEndpoint(value, configurator)`, `@OnOpen`, `@OnMessage(maxMessageSize = -1L)`, `@OnClose`, `@OnError`,
+`@PathParam(value)`. Each annotation class carries `@reflect`, so an endpoint class is a root of Reflection's
+`Annotated` scope and its methods, parameters and annotation arguments are described.
+
+### 5.2 Paths
+
+`@ServerEndpoint`'s value starts with `/` and has literal segments and whole-segment variables (`{name}`), Jakarta's
+level-1 templates. It is matched against the request's context-relative decoded path (`servletPath + pathInfo`),
+segment by segment; a variable matches one non-empty segment. Of two templates that match, the one with a literal where
+the other has a variable, at the first segment where they differ, wins (Jakarta 3.1.1). Two endpoints with the same
+template are WS106.
+
+### 5.3 Callbacks, `Session`, `CloseReason`
+
+At most one method per annotation. Parameters are bound by type, in any order:
+
+| Callback | May take | Must take |
+|---|---|---|
+| `@OnOpen` | `Session`, `ServerEndpointConfig`, `@PathParam` strings | — |
+| `@OnMessage` | `Session`, `@PathParam` strings | exactly one `String` without annotation: the message |
+| `@OnClose` | `Session`, `CloseReason`, `@PathParam` strings | — |
+| `@OnError` | `Session`, `@PathParam` strings | one `Throwable` |
+
+Results are ignored. A callback that throws goes to `@OnError` (or the server's error listener when there is none) and
+the connection closes with 1011. `@OnClose` runs once, last, however the connection ended; the instance is released
+after it. An endpoint without `@OnMessage` answers a text message with 1003.
+
+`Session`: `id`, `isOpen`, `requestUri`, `queryString`, `pathParameters`, `userProperties` (a mutable map per
+connection, filled by the configurator), `sendText(text): Future[Unit]`, `close()`, `close(reason)`. Safe from any
+thread; messages go out whole and in the order their calls took the connection's lock. On the JVM `sendText` blocks
+until the frame is written and its future is complete when it returns; on Node.js it completes later. After the closing
+handshake began, `sendText` fails with an `IOException`.
+
+`CloseReason(code: CloseCode, reasonPhrase: String = "")`; `CloseCode(code: Int)`; `CloseCodes` names the registered
+codes in Scala's case (`NormalClosure`, `GoingAway`, `ViolatedPolicy`, …). `close(reason)` refuses codes that may not
+be sent (1005, 1006, 1015, outside 1000 to 4999) and phrases over 123 bytes with `IllegalArgumentException`.
+
+### 5.4 The handshake hook
+
+`ServerEndpointConfig.Configurator.modifyHandshake(config, request, response)`, Jakarta's signature. `config`
+(`path`, `endpointClass`, `userProperties`) is made per handshake (ADR-W2). `HandshakeRequest`: `headers` (names
+without case), `header(name)`, `httpSession` (never created), `userPrincipal` (Scala EE Servlet's `Authentication`, so
+`scala-ee-security`'s principal is there once it exists), `requestUri`, `queryString`. `HandshakeResponse`:
+`setHeader`, `addHeader`. An exception refuses the handshake with 500. The configurator is created once per endpoint
+by the deployment's class instance factory (a CDI bean with CDI), at the filter's `init`, and called from several
+threads at once.
+
+### 5.5 Instances and CDI
+
+Each connection gets its own endpoint instance from the servlet deployment's class instance factory, created during
+the handshake (so a failure is a 500, not a broken socket) and released after `@OnClose`. With Scala EE Servlet's CDI
+integration installed (`ServletCdi.install`, before or after `WebSocketDeploymentInfo.install`: the factory is read at
+the filter's `init`), an endpoint that is a bean is created as that bean, any other class through CDI's `Unmanaged`
+(injection, `@PostConstruct`, `@PreDestroy`); without CDI through its public no-argument constructor. Callbacks run
+after the request has ended, so no request context is active in them, as with Jakarta WebSocket on Weld (Q-W1).
+
+### 5.6 Deployment problems
+
+`install` reads every endpoint and throws one `DeploymentException` with all problems:
+
+| Code | Problem |
+|---|---|
+| WS101 | No `@ServerEndpoint`, or its path is not a template of 5.2 |
+| WS102 | An annotation of 5.3 on more than one method |
+| WS103 | A parameter that cannot be bound there; `@PathParam` not on a `String` or naming no variable of the path; a value taken twice |
+| WS104 | `@OnMessage` without exactly one message `String`; `@OnError` without a `Throwable` |
+| WS105 | A callback Reflection generated no dispatcher for |
+| WS106 | Two endpoints with the same template |
+| WS107 | A configurator class Reflection does not describe (under `reflectionScope := Annotated` it needs `@reflect`) |
+
+## 6. The protocol (`internal`)
+
+### 6.1 Handshake (RFC 6455 4.2)
+
+Checked in the filter, before the configurator: `GET` (else 405), `Connection` with the `upgrade` option (400),
+`Sec-WebSocket-Version: 13` (else 426 with `Sec-WebSocket-Version: 13`), `Sec-WebSocket-Key` of 16 bytes in base64
+(400). The core checks HTTP/1.1, `Upgrade` and the absence of content when it switches (Servlet's RFC 9110 7.8 rule).
+The 101 carries `Upgrade: websocket`, `Connection: Upgrade` (the core's) and `Sec-WebSocket-Accept`, base64 of SHA-1
+of the key and RFC 6455's GUID. SHA-1 is our own (`Sha1`, 60 lines), the same on every platform, because Scala.js has
+no `MessageDigest`; it serves the handshake only.
+
+### 6.2 Frames and messages (RFC 6455 5)
+
+`FrameParser` reads incrementally (any chunking) and fails with 1002 on what a frame alone breaks: a reserved bit
+(no extension is agreed), a reserved opcode, a fragmented control frame, a control frame over 125 bytes, an unmasked
+client frame, a 64-bit length with its top bit set. The connection joins fragments and fails with 1002 on a
+continuation without a message and a new message inside a fragmented one, with 1009 at the first frame whose message
+exceeds the limit (before its payload is read), with 1003 at the first frame of a binary message where none is
+accepted, and with 1007 at the first byte that cannot continue well-formed UTF-8 (`Utf8Validator`, Unicode's table
+3-7: no overlong forms, no surrogates, nothing beyond U+10FFFF), also in the middle of a frame (Autobahn's "fail
+fast"). Control frames may come between fragments. Pings are answered with a pong of the same payload; pongs are
+ignored. Server frames are whole and unmasked; a message goes out as one frame.
+
+### 6.3 The transport
+
+`Transport` is what the protocol needs of Servlet's `UpgradedConnection` with its 1.1 additions (A-S5, F-AS10):
+`onData(data, end, error)` (a failed read reported, exactly one of `end` and `error`), `write(bytes, done, error)`,
+`close()`, `setIdleTimeout`, `onShutdown(hook)`. The adapter (`ServletSeam`) also takes the timers from the exchange's
+`Scheduler` and reports errors to the server's error listener. The protocol is tested against an in-memory transport.
+
+### 6.4 Limits and time-outs
+
+`WebSocketDeploymentInfo`: `maxMessageSize` 64 KiB where `@OnMessage` sets none (Jakarta's default is unlimited; a
+server bounds it, ADR-W3), `closeTimeoutMillis` 5 s, `idleTimeoutMillis` 0 (none of its own: Servlet's
+`ServerOptions.UpgradeIdleTimeout`). On the idle time-out the connection says goodbye with 1001 "idle".
+
+### 6.5 Closing (RFC 6455 7)
+
+States: open, close sent, closing, closed. The endpoint's `close(reason)` sends the close frame and starts the close
+time-out; the client's close frame (or the time-out, or the end of the stream) ends it, and `@OnClose` gets the
+endpoint's reason. The client's close frame is answered with its code (an empty one with an empty one; `@OnClose` sees
+1005) and `@OnClose` gets the client's reason. A close frame with one byte of payload, a code that may not be sent, or
+a phrase that is not UTF-8 fails the connection (1002, 1002, 1007). A failure (7.1.7) sends the close frame and closes
+at once; `@OnError` sees the violation, then `@OnClose` the code sent. An end without a close frame is 1006. The server
+closes the TCP connection first. At the server's stop every open connection says goodbye with 1001 (the seam's
+shutdown hook), and Servlet waits its `ShutdownTimeout` for them.
+
+### 6.6 Threads
+
+What the client sends arrives on the connection's execution (its virtual thread on the JVM, the event loop on Node.js),
+one chunk at a time; `@OnOpen`, `@OnMessage`, `@OnError` and `@OnClose` run there, so on the JVM a callback may block
+(the stack's database calls) and holds up only its own connection. A lock orders state changes and writes; callbacks
+never run while it is held.
+
+## 7. In the servlet container
+
+### 7.1 `WebSocketDeploymentInfo`
+
+`addEndpoint(ClassDescriptor)`, `addEndpoints`, `discover()` / `discover(packages*)` (Reflection's
+`annotatedWith[ServerEndpoint]`), `setMaxMessageSize`, `setCloseTimeout`, `setIdleTimeout`, `install(info)`. `install`
+adds the filter `scala-ee-websocket` mapped to `/*` for requests; filters added before it run before it (the stack's
+security filter, so the session's principal is restored when the configurator reads it). A request without
+`Upgrade: websocket`, or on no endpoint's path, goes on along the chain.
+
+### 7.2 A connection
+
+`EndpointSession` is the `Session` and the connection's handler: it binds the callbacks' arguments, calls them through
+Reflection's dispatchers, reports failures and releases the instance.
+
+## 8. Tests
+
+* **Unit** (MUnit, JVM and Node.js, `websocketTests/test`, `websocketTestsJS/test`): the codec (RFC 6455's examples,
+  FIPS 180's SHA-1 vectors, UTF-8 edge cases), the connection on an in-memory transport (fragments, pings, every way of
+  closing, every violation and its code, the time-outs, the shutdown hook), the endpoint model (callbacks and their
+  arguments, WS101 to WS107, discovery) and a connection's life through `EndpointSession`.
+* **End to end** (after A-S5): the handshake through the container, on both engines; a browser (Playwright, Chromium
+  and Firefox) against a test server; Autobahn's fuzzing client against an echo endpoint, the cases for text frames
+  and closing (1.1, 2, 3, 4, 5, 6, 7; not 1.2 and 9.2's binary echo, not 12 and 13's compression).
+
+## 9. Decisions and open questions
+
+| Id | Decision |
+|---|---|
+| ADR-W1 | Jakarta's annotated endpoint model, read through Reflection, rather than a Scala trait per endpoint: the stack's two endpoints move by changing imports, and the family's JAX-RS does the same |
+| ADR-W2 | `ServerEndpointConfig` per handshake: Jakarta's shared `getUserProperties` is a race between handshakes, which the stack's configurator runs into |
+| ADR-W3 | A default message limit of 64 KiB: a server bounds what it buffers |
+| ADR-W4 | `sendText` returns `Future[Unit]` instead of a basic and an async remote: one call that blocks where the platform blocks |
+| ADR-W5 | Our own SHA-1 and UTF-8 validation, the same code on every platform |
+
+| Id | Question | Recommendation |
+|---|---|---|
+| Q-W1 | Activate a CDI request context around each callback? | Not now: Jakarta on Weld does not either, and the stack's endpoints use application-scoped beans; add it if phase C4 shows a need |
+| Q-W2 | Autobahn needs Python 2.7 (no Docker or WSL on the owner's machine) | Asked on 2026-12-08: Python 2.7.18 unpacked into the scratch folder and `autobahntestsuite` from PyPI |
+
+## 10. Requests to siblings
+
+| Id | To | Request | State |
+|---|---|---|---|
+| XR-W1 | Servlet | The upgrade seam of 6.3 (A-S5): `ProtocolUpgrade.upgrade` and `exchange`, the 1.1 members of `UpgradedConnection`, `UpgradeIdleTimeoutException`, `ServerOptions.UpgradeIdleTimeout` | Being built by Servlet's thread (seen in its working tree on 2026-12-08) |
+
+## 11. Log
+
+| Date | What |
+|---|---|
+| 2026-12-08 | Repository created; draft 0.1; API, protocol, endpoint model and filter written; 35 unit tests green on the JVM and Node.js against Servlet 1.0.0 with the placeholder seam |
