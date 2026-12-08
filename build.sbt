@@ -8,6 +8,12 @@
 //                    model from Scala EE Reflection's descriptors. JVM and Scala.js (Node.js).
 //   websocket-tests  the unit tests (MUnit, JVM and Node.js) and the test servers: the echo server Autobahn's fuzzing
 //                    client talks to, the browser check's server (8). Not published.
+//   api-check        the API check's tool and its fixtures (project/ApiCheck.scala). Not published.
+//
+// Checks
+//   websocketTests/test, websocketTestsJS/test   the unit tests (8)
+//   apiCheck           MiMa and TASTy-MiMa on the published modules (project/ApiCheck.scala, api-check/exclusions.txt);
+//                      SCALA_EE_API_BASELINE names the published release to compare with (none before 1.1)
 //
 // Release (docs/release.md): the version is in version.sbt; `publishAllLocal` publishes the published rows to the local
 // Ivy repository, `publishAllSigned` stages them signed for Maven Central, which only the owner runs.
@@ -49,6 +55,14 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
 lazy val notPublished = Seq(publish / skip := true)
 
+// The published modules' JVM rows are compared with the release SCALA_EE_API_BASELINE names (MiMa's plug-in resolves
+// it; `apiCheck` runs MiMa and TASTy-MiMa on it), as in the siblings. No release exists before 1.1. Only on the Scala
+// version releases are built with: another compiler writes other generic signatures.
+ThisBuild / mimaFailOnNoPrevious := false
+lazy val apiBaselineSettings = Seq(
+  mimaPreviousArtifacts := ApiCheck.releaseFor(scalaVersion.value).map(v => organization.value %% moduleName.value % v).toSet
+)
+
 /** Node.js on the JavaScript backend: CommonJS, so that Scala EE Servlet's `@JSImport("node:http")` links. */
 lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.CommonJSModule)))
 
@@ -70,7 +84,7 @@ lazy val websocketApi = projectMatrix
     reflectionScope     := ReflectionScope.Annotated,
     libraryDependencies += "com.anjunar" %% "scala-ee-servlet-api" % servletV
   )
-  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = apiBaselineSettings)
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
 
 /** The protocol and the container integration (6, 7). */
@@ -87,7 +101,7 @@ lazy val websocket = projectMatrix
     Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "websocket" / "src" / "main" /
       (if (servletV.startsWith("1.0")) "scala-servlet-1.0" else "scala-servlet-1.1")
   )
-  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = apiBaselineSettings)
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
 
 /** The unit tests and the test servers (8). Its endpoints carry the API's annotations, so it enables Reflection's
@@ -110,6 +124,26 @@ lazy val websocketTests = projectMatrix
   .jvmPlatform(scalaVersions = Seq(scalaV), settings = Seq(run / fork := true, run / javaOptions += "-Dstdout.encoding=UTF-8"))
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
 
+// The program that runs MiMa and TASTy-MiMa for `apiCheck` (project/ApiCheck.scala), in its own JVM, copied from Scala
+// EE Servlet. TASTy-MiMa reads the TASTy of Scala 3.9 and 3.10 only with tasty-query 1.10.0, whose own TASTy needs Scala
+// 3.10 to compile against, so the tool is built with 3.10.1. Not aggregated.
+lazy val apiCheckTool = project
+  .in(file("api-check/tool"))
+  .settings(
+    name         := "scala-ee-websocket-api-check",
+    scalaVersion := "3.10.1",
+    notPublished,
+    libraryDependencies ++= Seq(
+      "com.typesafe"  %% "mima-core"   % "1.2.1",
+      "ch.epfl.scala" %% "tasty-mima"  % "1.4.1",
+      "ch.epfl.scala" %% "tasty-query" % "1.10.0"
+    )
+  )
+
+// The API check's self-test: two versions of one fixture, incompatible in both the class files and the TASTy.
+lazy val apiFixtureV1 = project.in(file("api-check/fixtures/v1")).settings(name := "api-fixture-v1", notPublished)
+lazy val apiFixtureV2 = project.in(file("api-check/fixtures/v2")).settings(name := "api-fixture-v2", notPublished)
+
 // The published artifacts (docs/release.md): the API and the implementation, for the JVM and Scala.js.
 lazy val publishedProjects = Seq("websocketApi", "websocketApiJS", "websocket", "websocketJS")
 
@@ -120,5 +154,32 @@ lazy val root = project
     name := "scala-ee-websocket-root",
     notPublished,
     addCommandAlias("publishAllLocal", publishedProjects.map(_ + "/publishLocal").mkString(";", ";", "")),
-    addCommandAlias("publishAllSigned", publishedProjects.map(_ + "/publishSigned").mkString(";", ";", ""))
+    addCommandAlias("publishAllSigned", publishedProjects.map(_ + "/publishSigned").mkString(";", ";", "")),
+    // MiMa and TASTy-MiMa: the self-test, each published module against itself, against SCALA_EE_API_BASELINE.
+    ApiCheck.apiCheck := Def.uncached {
+      val conv = fileConverter.value
+      val log  = streams.value.log
+      def files(cp: Classpath): Seq[File] = cp.map(e => conv.toPath(e.data).toFile)
+      val tool = files((apiCheckTool / Runtime / fullClasspath).value)
+      val _    = (apiFixtureV1 / Compile / compile).value
+      val __   = (apiFixtureV2 / Compile / compile).value
+      val out  = (ThisBuild / baseDirectory).value / "target" / "api"
+      // What is not API (the internal package, private[websocket] and the like): api-check/exclusions.txt. The fixture
+      // is compared without it, so that the self-test sees every difference.
+      val notApi   = ApiCheck.exclusions((ThisBuild / baseDirectory).value / "api-check" / "exclusions.txt")
+      val selfTest = ApiCheck.compare(tool, "fixture", (apiFixtureV1 / Compile / classDirectory).value,
+        (apiFixtureV2 / Compile / classDirectory).value, files((apiFixtureV1 / Compile / dependencyClasspath).value), Nil, out, log)
+      val modules = Seq(
+        ("websocket-api", (websocketApi.jvm(scalaV) / Compile / compile).value, (websocketApi.jvm(scalaV) / Compile / classDirectory).value,
+          files((websocketApi.jvm(scalaV) / Compile / dependencyClasspath).value), (websocketApi.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq),
+        ("websocket", (websocket.jvm(scalaV) / Compile / compile).value, (websocket.jvm(scalaV) / Compile / classDirectory).value,
+          files((websocket.jvm(scalaV) / Compile / dependencyClasspath).value), (websocket.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq)
+      )
+      val same     = modules.map { case (n, _, dir, cp, _) => ApiCheck.compare(tool, s"$n-itself", dir, dir, cp, notApi, out, log) }
+      // A released JAR without what Reflection's plug-in generates (ApiCheck.withoutGenerated).
+      val released = modules.flatMap { case (n, _, dir, cp, prev) =>
+        prev.map(f => ApiCheck.compare(tool, s"$n-release", ApiCheck.withoutGenerated(f, out / "baseline" / n), dir, cp, notApi, out, log))
+      }
+      ApiCheck.report(selfTest, same, released, notApi, scalaVersion.value, out, log)
+    }
   )

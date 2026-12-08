@@ -1,0 +1,11 @@
+# What the API check (project/ApiCheck.scala, docs/release.md) does not count as API. One rule per line:
+#   private-package <package>  TASTy-MiMa treats `private[<last segment>]` members of the package as private to the
+#                              artifact (its `artifactPrivatePackages`)
+#   exclude <regex>            a problem whose name (MiMa's `matchName`, TASTy-MiMa's path) matches is not counted
+#   api <regex>                ... unless the name also matches an `api` rule: then it is counted after all
+# The `internal` package is not API (docs/ARCHITECTURE.md 4, 6): its classes are public in the class files and the
+# TASTy, for the tests. Members that are `private[websocket]` and the like need no rule for MiMa, which reads their
+# Scala visibility, and the private-package lines for TASTy-MiMa.
+private-package com.anjunar.scalaee.websocket
+private-package com.anjunar.scalaee.websocket.container
+exclude com\.anjunar\.scalaee\.websocket\.internal\..*
