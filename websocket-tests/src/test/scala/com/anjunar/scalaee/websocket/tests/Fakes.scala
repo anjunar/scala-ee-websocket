@@ -11,6 +11,10 @@ final class FakeTransport extends Transport:
   var closed                          = false
   var idle                            = 0L
   var shutdownHook: () => Unit        = null
+  /** Writes fail with this, as a write the client does not take fails with Servlet's `WriteTimeoutException`. */
+  var failWrites: Throwable           = null
+  /** False: `close` does not end reading, which the test ends later (the JVM's engine, where another thread reads). */
+  var endOnClose                      = true
   private var data: Array[Byte] => Unit = null
   private var end: () => Unit         = null
   private var error: Throwable => Unit = null
@@ -22,6 +26,7 @@ final class FakeTransport extends Transport:
     error = err
   def write(bytes: Array[Byte], done: () => Unit, failed: Throwable => Unit): Unit =
     if closed then failed(new java.io.IOException("closed"))
+    else if failWrites != null then failed(failWrites)
     else
       written += bytes
       done()
@@ -29,7 +34,7 @@ final class FakeTransport extends Transport:
   def close(): Unit =
     if !closed then
       closed = true
-      finish()
+      if endOnClose then finish()
   def setIdleTimeout(millis: Long): Unit = idle = millis
   def onShutdown(hook: () => Unit): Unit = shutdownHook = hook
 

@@ -52,3 +52,48 @@ class WhoEndpoint:
   @OnMessage
   def message(text: String, session: Session): Unit =
     session.sendText(session.userProperties.getOrElse("who", "?").toString)
+
+/** The endpoint of the write time-out's test over sockets (docs/ARCHITECTURE.md 8): "flood" sends 64 KiB messages until
+  * a send fails, to a client that takes nothing. What it hears goes to the companion, which the test reads.
+  */
+@ServerEndpoint("/flood")
+class FloodEndpoint:
+  @OnOpen
+  def open(session: Session): Unit =
+    FloodEndpoint.session = session
+    FloodEndpoint.record("open")
+
+  @OnMessage
+  def message(text: String, session: Session): Unit =
+    if text == "flood" then FloodEndpoint.flood(session)
+
+  @OnClose
+  def closed(reason: CloseReason): Unit = FloodEndpoint.record(s"close ${reason.code.code} ${reason.reasonPhrase}")
+
+  @OnError
+  def failed(error: Throwable): Unit = FloodEndpoint.record(s"error ${error.getMessage}")
+
+object FloodEndpoint:
+  @volatile var session: Session = null
+  private val events              = mutable.ArrayBuffer.empty[String]
+
+  def record(event: String): Unit = events.synchronized { events += event; () }
+  def seen: Seq[String]           = events.synchronized(events.toSeq)
+  def reset(): Unit =
+    session = null
+    events.synchronized(events.clear())
+
+  /** Sends until a send fails (at most 256 MiB), then records how it failed. On the JVM a send's future is complete
+    * when it returns.
+    */
+  def flood(session: Session): Unit =
+    val chunk = "x" * (64 * 1024)
+    var sent  = 0
+    var going = true
+    while going && sent < 4096 do
+      session.sendText(chunk).value match
+        case Some(scala.util.Success(_)) => sent += 1
+        case Some(scala.util.Failure(t)) =>
+          record(s"send failed ${t.getClass.getSimpleName}")
+          going = false
+        case None => going = false

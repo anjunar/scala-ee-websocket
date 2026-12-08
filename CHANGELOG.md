@@ -13,3 +13,7 @@ The first version, for the family's 1.1 (items A-W1 to A-W3 of the Anjunar stack
   through Scala EE Reflection with deployment problems WS101 to WS107, and `WebSocketDeploymentInfo`, which installs the
   handshake as a filter of a servlet deployment. Endpoints are created by the deployment's class instance factory, so
   they are CDI beans with Scala EE Servlet's CDI integration.
+* A send that the client does not take ends the connection: with Scala EE Servlet 1.1's `ServerOptions.WriteTimeout`
+  (30 s by default) on the JVM, the send's future fails with Servlet's `WriteTimeoutException`, `@OnError` hears it
+  and `@OnClose` gets 1006 with its message, once, whichever thread notices first. On Node.js only the idle time-out
+  ends such a connection (`docs/ARCHITECTURE.md` 6.4).

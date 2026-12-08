@@ -72,6 +72,8 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
   private var closing: CloseReason        = null
   private var cancelCloseTimer: () => Unit = () => ()
   private var finished                    = false
+  /** The first write that failed (6.5); the end of reading reports it. */
+  private var writeFailure: Throwable     = null
 
   // Read side: the connection's execution only.
   private var handler: ConnectionHandler = null
@@ -108,7 +110,7 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
         transport.write(
           FrameWriter.frame(opcode, payload),
           () => promise.trySuccess(()),
-          t => { promise.tryFailure(t); transport.close() }
+          t => { promise.tryFailure(t); writeFailed(t) }
         )
     }
     promise.future
@@ -123,11 +125,25 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
         state = CloseSent
         initiated = reason
         write(FrameWriter.frame(Opcode.Close, payload))
-        cancelCloseTimer = timers.schedule(settings.closeTimeoutMillis)(() => transport.close())
+        if state == CloseSent then cancelCloseTimer = timers.schedule(settings.closeTimeoutMillis)(() => transport.close())
     }
 
   private def write(frame: Array[Byte]): Unit =
-    transport.write(frame, () => (), _ => transport.close())
+    transport.write(frame, () => (), writeFailed)
+
+  /** A write failed: the client took nothing for Servlet's `ServerOptions.WriteTimeout` (a `WriteTimeoutException`,
+    * on the JVM), or the connection broke. Nothing more is sent, the transport closes, and the end of reading reports
+    * the failure, `@OnError` and then 1006, whether the transport ends reading or fails it first (6.5).
+    */
+  private def writeFailed(t: Throwable): Unit =
+    lock.synchronized {
+      if writeFailure == null && !finished then
+        writeFailure = t
+        if state == Open || state == CloseSent then
+          state = Closing
+          closing = CloseReason(CloseCodes.ClosedAbnormally, phraseOf(t))
+    }
+    transport.close()
 
   // -- receiving --------------------------------------------------------------------------------------------------------
 
@@ -139,22 +155,29 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
   private def ended(): Unit =
     reading = false
     parser.stop()
-    val reason = lock.synchronized {
-      if closing != null then closing
-      else if state == CloseSent && initiated != null then initiated
-      else CloseReason(CloseCodes.ClosedAbnormally, "the connection ended without a close frame")
+    val (reason, failure) = lock.synchronized {
+      val r =
+        if closing != null then closing
+        else if state == CloseSent && initiated != null then initiated
+        else CloseReason(CloseCodes.ClosedAbnormally, "the connection ended without a close frame")
+      (r, if finished then null else writeFailure)
     }
+    if failure != null then report(failure)
     finish(reason)
 
   private def failed(error: Throwable): Unit =
     reading = false
     parser.stop()
-    if error.isInstanceOf[IdleTimeout] then
+    val earlier = lock.synchronized(if finished then null else writeFailure)
+    if earlier != null then
+      report(earlier)
+      finish(lock.synchronized(if closing != null then closing else CloseReason(CloseCodes.ClosedAbnormally, phraseOf(earlier))))
+    else if error.isInstanceOf[IdleTimeout] then
       close(CloseReason(CloseCodes.GoingAway, "idle"))
       finish(lock.synchronized(if initiated != null then initiated else CloseReason(CloseCodes.GoingAway, "idle")))
     else
       report(error)
-      finish(CloseReason(CloseCodes.ClosedAbnormally, Option(error.getMessage).getOrElse(error.getClass.getName)))
+      finish(CloseReason(CloseCodes.ClosedAbnormally, phraseOf(error)))
 
   /** RFC 6455 7.1.7: the close frame with `code`, then the connection closes without waiting for the client. */
   private def fail(v: ProtocolViolation): Unit =
@@ -266,6 +289,9 @@ private[websocket] object Connection:
   private final val CloseSent = 1
   private final val Closing   = 2
   private final val Closed    = 3
+
+  /** The reason phrase `@OnClose` hears for a failure. */
+  def phraseOf(t: Throwable): String = Option(t.getMessage).getOrElse(t.getClass.getName)
 
   /** At most 123 bytes of UTF-8, cut at a character boundary. */
   def truncated(phrase: String): String =

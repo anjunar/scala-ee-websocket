@@ -1,0 +1,48 @@
+Draft 0.3, 2026-12-08: Servlet's write time-out (A-S2, Servlet d2a1785, 1.1.0-SNAPSHOT of 17:51 local).
+
+sbt websocketTests/testFull websocketTestsJS/testFull websocketCdiTests/testFull websocketCdiTestsJS/testFull
+(104 tests, all passed). The new suites and tests:
+
+com.anjunar.scalaee.websocket.tests.WriteTimeoutSuite:
+  + the endpoint sends from @OnMessage to a client that takes nothing: the time-out ends it with 1006 1.759s
+  + another thread sends to a client that takes nothing while the connection reads: the same, once 1.3s
+
+  + a send the client does not take: the future fails, @OnError, then 1006, and nothing more is sent 0.058s
+  + a failed send is reported once, whether reading then ends or fails 0.002s
+  + reading fails with the write time-out before the send hears it: reported once 0.002s
+  + a pong the client does not take ends the connection the same way 0.021s
+  + the server closes and its close frame is not taken: 1006 instead of the endpoint's reason 0.001s
+  + a send the client does not take: the future fails, @OnError, then 1006, and nothing more is sent 0.000s
+  + a failed send is reported once, whether reading then ends or fails 0.000s
+  + reading fails with the write time-out before the send hears it: reported once 0.000s
+  + a pong the client does not take ends the connection the same way 0.000s
+  + the server closes and its close frame is not taken: 1006 instead of the endpoint's reason 0.000s
+
+websocket-tests/run-e2e.ps1 -Engines jvm,node -Wstest <wstest> (the browsers and Autobahn against Servlet's new snapshot):
+
+== jvm test server on http://127.0.0.1:<port>
+   PASS chromium (153.0.8010.12)
+   PASS firefox (161.0)
+   PASS webkit (26.6)
+   Autobahn fuzzing client against scala-ee-websocket-jvm (ws://127.0.0.1:<port>/echo), 245 cases
+   INFORMATIONAL 3
+   OK 242
+   
+   7.1.6 INFORMATIONAL, close INFORMATIONAL, remote close code 1000
+   7.13.1 INFORMATIONAL, close INFORMATIONAL, remote close code 1002
+   7.13.2 INFORMATIONAL, close INFORMATIONAL, remote close code 1002
+   the jvm test server stopped after /shutdown
+== node test server on http://127.0.0.1:<port>
+   PASS chromium (153.0.8010.12)
+   PASS firefox (161.0)
+   PASS webkit (26.6)
+   Autobahn fuzzing client against scala-ee-websocket-node (ws://127.0.0.1:<port>/echo), 245 cases
+   INFORMATIONAL 3
+   OK 242
+   
+   7.1.6 INFORMATIONAL, close INFORMATIONAL, remote close code 1000
+   7.13.1 INFORMATIONAL, close INFORMATIONAL, remote close code 1002
+   7.13.2 INFORMATIONAL, close INFORMATIONAL, remote close code 1002
+   the node test server stopped after /shutdown
+all passed
+

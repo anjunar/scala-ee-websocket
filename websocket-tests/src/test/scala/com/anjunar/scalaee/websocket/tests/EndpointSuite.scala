@@ -71,7 +71,7 @@ class EndpointSuite extends munit.FunSuite:
 
   test("discover finds the endpoints of a package") {
     val found = WebSocketDeploymentInfo().discover("com.anjunar.scalaee.websocket.tests.fixtures").endpointClasses.map(_.name)
-    assertEquals(found, Seq("QuietEndpoint", "RoomEndpoint", "WhoEndpoint"))
+    assertEquals(found, Seq("FloodEndpoint", "QuietEndpoint", "RoomEndpoint", "WhoEndpoint"))
   }
 
   private final class Run[T](m: EndpointModel, value: T):

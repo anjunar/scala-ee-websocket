@@ -2,6 +2,7 @@ package com.anjunar.scalaee.websocket.tests
 
 import scala.util.{Failure, Success}
 
+import com.anjunar.scalaee.http.WriteTimeoutException
 import com.anjunar.scalaee.websocket.{CloseCode, CloseCodes, CloseReason}
 import com.anjunar.scalaee.websocket.internal.*
 
@@ -93,6 +94,56 @@ class ConnectionSuite extends munit.FunSuite:
     f.transport.fails(new IdleTimeout(1000))
     assertEquals(f.sent, Seq("close 1001 idle"))
     assertEquals(f.events, Seq("close 1001 idle"))
+  }
+
+  private val notTaken = "the client did not take the response for 30000 ms"
+
+  test("a send the client does not take: the future fails, @OnError, then 1006, and nothing more is sent") {
+    val f = new Fixture
+    f.transport.failWrites = new WriteTimeoutException(30000)
+    val done = f.connection.sendText("hi")
+    assert(done.value.exists(_.failed.toOption.exists(_.isInstanceOf[WriteTimeoutException])))
+    assert(f.transport.closed)
+    assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
+    assert(!f.connection.isOpen)
+    f.transport.failWrites = null
+    assert(f.connection.sendText("late").value.exists(_.isFailure))
+    f.connection.close(CloseReason(CloseCodes.NormalClosure))
+    assertEquals(f.sent, Nil)
+  }
+
+  test("a failed send is reported once, whether reading then ends or fails") {
+    for endReading <- Seq[FakeTransport => Unit](_.clientEnds(), _.fails(new java.io.IOException("Socket closed"))) do
+      val f = new Fixture
+      f.transport.endOnClose = false
+      f.transport.failWrites = new WriteTimeoutException(30000)
+      assert(f.connection.sendText("hi").value.exists(_.isFailure))
+      assertEquals(f.events, Nil)
+      endReading(f.transport)
+      assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
+  }
+
+  test("reading fails with the write time-out before the send hears it: reported once") {
+    val f = new Fixture
+    f.transport.endOnClose = false
+    f.transport.fails(new WriteTimeoutException(30000))
+    f.transport.failWrites = new WriteTimeoutException(30000)
+    assert(f.connection.sendText("hi").value.exists(_.isFailure))
+    assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
+  }
+
+  test("a pong the client does not take ends the connection the same way") {
+    val f = new Fixture
+    f.transport.failWrites = new WriteTimeoutException(30000)
+    f.transport.send(ClientFrames.ping("p"))
+    assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
+  }
+
+  test("the server closes and its close frame is not taken: 1006 instead of the endpoint's reason") {
+    val f = new Fixture
+    f.transport.failWrites = new WriteTimeoutException(30000)
+    f.connection.close(CloseReason(CloseCodes.NormalClosure, "bye"))
+    assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
   }
 
   test("the shutdown hook says goodbye with 1001") {

@@ -1,14 +1,16 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.2, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.3, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
 
 **Status.** A-W1 to A-W3 are built and checked (section 8): the endpoint API, RFC 6455 on Scala EE Servlet 1.1's upgrade
-seam (A-S5, Servlet `dd95d76`), the endpoints as CDI beans. 92 tests pass on the JVM and Node.js; Chromium, Firefox and
+seam (A-S5, Servlet `dd95d76`), the endpoints as CDI beans. 104 tests pass on the JVM and Node.js; Chromium, Firefox and
 WebKit pass the browser check, and Autobahn's fuzzing client finds 242 of 245 cases OK and 3 informational, none
-failed or non-strict, on the JVM, in a GraalVM native image without metadata and on Node.js. Nothing is published; the
-first release is the family's 1.1, after Servlet 1.1 (`docs/release.md`).
+failed or non-strict, on the JVM, in a GraalVM native image without metadata and on Node.js. Draft 0.3 follows
+Servlet's write time-out (A-S2, Servlet `d2a1785`): a send the client does not take ends the connection with `@OnError`
+and 1006, the same whichever thread notices first (6.4, 6.5). Nothing is published; the first release is the family's
+1.1, after Servlet 1.1 (`docs/release.md`).
 
 ## 1. Purpose and scope
 
@@ -181,6 +183,15 @@ ignored. Server frames are whole and unmasked; a message goes out as one frame.
 server bounds it, ADR-W3), `closeTimeoutMillis` 5 s, `idleTimeoutMillis` 0 (none of its own: Servlet's
 `ServerOptions.UpgradeIdleTimeout`). On the idle time-out the connection says goodbye with 1001 "idle".
 
+**A client that takes nothing.** On the JVM a write blocks the sending thread while the client takes nothing, and
+Servlet's `ServerOptions.WriteTimeout` (1.1, A-S2; 30 s by default, each 64 KiB of a write may take that long) ends
+such a write: Servlet closes the connection abortively, the send fails with Servlet's `WriteTimeoutException`, and
+`@OnError` hears it, then `@OnClose` 1006 with its message (6.5). A client that reads slowly but keeps reading is not
+cut off. On Node.js a write blocks nothing: what the client does not take waits in Node's buffer and the send's future
+stays incomplete, and only the idle time-out ends such a connection. Servlet applies `WriteTimeout` to Node's upgraded
+connections not at all; since the idle time-out also ends a connection that is merely quiet (the server sends no
+pings), a Node.js deployment has no bound for a stuck client that does not also end quiet ones (XR-W2).
+
 ### 6.5 Closing (RFC 6455 7)
 
 States: open, close sent, closing, closed. The endpoint's `close(reason)` sends the close frame and starts the close
@@ -188,7 +199,10 @@ time-out; the client's close frame (or the time-out, or the end of the stream) e
 endpoint's reason. The client's close frame is answered with its code (an empty one with an empty one; `@OnClose` sees
 1005) and `@OnClose` gets the client's reason. A close frame with one byte of payload, a code that may not be sent, or
 a phrase that is not UTF-8 fails the connection (1002, 1002, 1007). A failure (7.1.7) sends the close frame and closes
-at once; `@OnError` sees the violation, then `@OnClose` the code sent. An end without a close frame is 1006. The server
+at once; `@OnError` sees the violation, then `@OnClose` the code sent. An end without a close frame is 1006. A write
+that fails (the write time-out of 6.4, a reset) ends the connection: the send's future fails, nothing more is sent, the
+transport closes, and when reading ends, `@OnError` hears the write's failure and `@OnClose` 1006 with its message,
+once, whether the engine then ends reading or fails it, and on the JVM whichever thread notices first. The server
 closes the TCP connection first. At the server's stop every open connection says goodbye with 1001 (the seam's
 shutdown hook), and Servlet waits its `ShutdownTimeout` for them.
 
@@ -197,7 +211,9 @@ shutdown hook), and Servlet waits its `ShutdownTimeout` for them.
 What the client sends arrives on the connection's execution (its virtual thread on the JVM, the event loop on Node.js),
 one chunk at a time; `@OnOpen`, `@OnMessage`, `@OnError` and `@OnClose` run there, so on the JVM a callback may block
 (the stack's database calls) and holds up only its own connection. A lock orders state changes and writes; callbacks
-never run while it is held.
+never run while it is held. On the JVM a write is made under that lock, so a client that takes nothing holds up the
+threads that send to it or close it (the shutdown hook's goodbye too) until Servlet's write time-out ends the write
+(6.4); before Servlet 1.1 that was for ever.
 
 ## 7. In the servlet container
 
@@ -220,11 +236,17 @@ Reflection's dispatchers, reports failures and releases the instance.
 
 * **Unit** (MUnit, JVM and Node.js, `websocketTests/test`, `websocketTestsJS/test`): the codec (RFC 6455's examples,
   FIPS 180's SHA-1 vectors, UTF-8 edge cases), the connection on an in-memory transport (fragments, pings, every way of
-  closing, every violation and its code, the time-outs, the shutdown hook), the endpoint model (callbacks and their
+  closing, every violation and its code, the time-outs, the shutdown hook, a send, a pong and a close frame the client
+  does not take, with reading ending or failing after or before it), the endpoint model (callbacks and their
   arguments, WS101 to WS107, discovery) and a connection's life through `EndpointSession`.
 * **Through the container** (`ContainerSuite`, MUnit on the JVM and Node.js, 8 tests): the handshake and its
   refusals, the configurator's headers, messages both ways, the close and idle time-outs, the server's stop, violations
   and a client that goes away, on Scala EE Servlet's in-memory engine, with a deployment that has no servlet.
+* **The write time-out over sockets** (`WriteTimeoutSuite`, MUnit on the JVM, 2 tests): the JVM's engine with
+  `WriteTimeout` 1 s and a client that shakes hands and then reads nothing; the endpoint sends 64 KiB messages from
+  `@OnMessage`, then from another thread while the connection reads. Either way the send fails with
+  `WriteTimeoutException` after about a second and the endpoint hears `@OnError`, then 1006, once. Node.js has no
+  such bound (6.4).
 * **CDI** (`websocket-cdi-tests`, `websocketCdiTests/test` and `websocketCdiTestsJS/test`, 3 tests): an endpoint and its
   configurator created through CDI's `Unmanaged` with injection, `@PostConstruct` and `@PreDestroy`, with the CDI
   integration installed before and after; an endpoint that is an application-scoped bean shared by every connection.
@@ -265,6 +287,7 @@ Reflection's dispatchers, reports failures and releases the instance.
 | Id | To | Request | State |
 |---|---|---|---|
 | XR-W1 | Servlet | The upgrade seam of 6.3 (A-S5): `ProtocolUpgrade.upgrade` and `exchange`, the 1.1 members of `UpgradedConnection`, `UpgradeIdleTimeoutException`, `ServerOptions.UpgradeIdleTimeout` | **Done**: Servlet `dd95d76` (A-S5), 1.1.0-SNAPSHOT published locally on 2026-12-08, the API as this adapter expected it |
+| XR-W2 | Servlet | `ServerOptions.WriteTimeout` for an upgraded connection on Node.js too, as the response's write already has it: a write that waits for `drain` longer than the time-out fails with `WriteTimeoutException` and the connection is destroyed. Today only the idle time-out bounds a client that takes nothing there, and it also ends a connection that is only quiet (6.4). Not blocking: the stack runs on the JVM, where A-S2 applies | Requested 2026-12-08 |
 
 ## 11. Log
 
@@ -272,3 +295,4 @@ Reflection's dispatchers, reports failures and releases the instance.
 |---|---|
 | 2026-12-08 | Repository created; draft 0.1; API, protocol, endpoint model and filter written; 35 unit tests green on the JVM and Node.js against Servlet 1.0.0 with the placeholder seam |
 | 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now. Q-W1 decided as recommended (not now); no question is open. The repository is on GitHub (anjunar/scala-ee-websocket, the owner's OK) |
+| 2026-12-08 | Draft 0.3: Servlet's write time-out (A-S2, Servlet `d2a1785`). A failed write is remembered and reported when reading ends, `@OnError` then 1006, once; before, the JVM's race between the stuck writer and the reader could end with 1006 "ended without a close frame" and no `@OnError`. No close time-out after a close frame that failed. 5 unit tests on both platforms, `WriteTimeoutSuite` on the JVM; 104 tests; the browsers and Autobahn again on the JVM and Node.js against Servlet's new snapshot, all pass (8, `docs/evidence/write-timeout.txt`). XR-W2 to Servlet (Node.js) |
