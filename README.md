@@ -49,7 +49,7 @@ With Scala EE Servlet's CDI integration installed, endpoints and configurators a
 **Status.** Items A-W1 to A-W3 of the Anjunar stack plan are built (draft 0.2 of the design,
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)): the endpoint API, the protocol (frames, fragments, pings, the closing
 handshake, fail-fast UTF-8 validation, limits and time-outs) on Scala EE Servlet 1.1's upgrade seam, the endpoint model
-with deployment problems WS101 to WS107, the handshake filter, endpoints as CDI beans. 104 tests pass on the JVM and
+with deployment problems WS101 to WS107, the handshake filter, endpoints as CDI beans. 106 tests pass on the JVM and
 Node.js. Over sockets, Chromium, Firefox and WebKit pass the browser check, and Autobahn's fuzzing client finds 242 of
 245 cases OK and 3 informational, none failed, on the JVM, in a GraalVM native image without metadata and on Node.js
 (`docs/evidence/`). Nothing is published; the first release is the family's 1.1, after Servlet 1.1.

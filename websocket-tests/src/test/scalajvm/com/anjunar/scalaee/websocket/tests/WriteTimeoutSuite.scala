@@ -15,7 +15,7 @@ import com.anjunar.scalaee.websocket.tests.fixtures.FloodEndpoint
 
 /** Scala EE Servlet's `ServerOptions.WriteTimeout` (A-S2) over the JVM's sockets: a client that takes nothing ends the
   * connection after the time-out, and the endpoint hears it, whichever thread was sending (docs/ARCHITECTURE.md 6.5, 8).
-  * Node.js has no such bound for an upgraded connection (6.4), so this runs on the JVM only.
+  * Node.js has a suite of the same name with a `node:net` client.
   */
 class WriteTimeoutSuite extends munit.FunSuite:
   override val munitTimeout: Duration = 60.seconds

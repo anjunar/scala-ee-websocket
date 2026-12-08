@@ -83,17 +83,24 @@ object FloodEndpoint:
     session = null
     events.synchronized(events.clear())
 
-  /** Sends until a send fails (at most 256 MiB), then records how it failed. On the JVM a send's future is complete
-    * when it returns.
+  /** Sends until a send fails (at most `budget` messages of 64 KiB), then records how it failed. On the JVM a send's
+    * future is complete when it returns and this loops; on Node.js the next send waits for the last one's future.
     */
-  def flood(session: Session): Unit =
+  def flood(session: Session, budget: Int = 4096): Unit =
     val chunk = "x" * (64 * 1024)
-    var sent  = 0
+    var left  = budget
     var going = true
-    while going && sent < 4096 do
-      session.sendText(chunk).value match
-        case Some(scala.util.Success(_)) => sent += 1
+    while going && left > 0 do
+      val sent = session.sendText(chunk)
+      left -= 1
+      sent.value match
+        case Some(scala.util.Success(_)) => ()
         case Some(scala.util.Failure(t)) =>
           record(s"send failed ${t.getClass.getSimpleName}")
           going = false
-        case None => going = false
+        case None =>
+          going = false
+          sent.onComplete {
+            case scala.util.Success(_) => flood(session, left)
+            case scala.util.Failure(t) => record(s"send failed ${t.getClass.getSimpleName}")
+          }(scala.concurrent.ExecutionContext.parasitic)
