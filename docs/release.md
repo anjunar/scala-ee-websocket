@@ -33,7 +33,7 @@ fuzzing client for text frames and closing.
 What the owner already has for the siblings serves here as well: the verified namespace `com.anjunar` in the Central
 Portal, the Portal user token (`SONATYPE_CENTRAL_USERNAME` and `SONATYPE_CENTRAL_PASSWORD`, or
 `~/.sbt/sonatype_central_credentials`; never committed, the repository is public) and the GPG key. The repository on
-GitHub does not exist yet: it is created when the owner says so.
+GitHub, `anjunar/scala-ee-websocket`, exists since 2026-12-08 (public, `master`).
 
 ## 3. Before the release
 

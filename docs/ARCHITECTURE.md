@@ -271,4 +271,4 @@ Reflection's dispatchers, reports failures and releases the instance.
 | Date | What |
 |---|---|
 | 2026-12-08 | Repository created; draft 0.1; API, protocol, endpoint model and filter written; 35 unit tests green on the JVM and Node.js against Servlet 1.0.0 with the placeholder seam |
-| 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now. Q-W1 decided as recommended (not now); no question is open |
+| 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now. Q-W1 decided as recommended (not now); no question is open. The repository is on GitHub (anjunar/scala-ee-websocket, the owner's OK) |
