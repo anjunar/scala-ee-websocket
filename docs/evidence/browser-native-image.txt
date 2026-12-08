@@ -1,0 +1,63 @@
+chromium kitchen: open
+chromium kitchen: message hello Mara in kitchen
+chromium kitchen: message kitchen: hi
+chromium kitchen: message kitchen: ü€😀 and 𝄞
+chromium kitchen: 100 answers in order: true
+chromium kitchen: close 1000 
+chromium hall: open
+chromium hall: message hello Mara in hall
+chromium hall: close 1009 a message longer than 64 bytes
+chromium attic: open
+chromium attic: message hello Mara in attic
+chromium attic: close 1008 asked to
+chromium cellar: open
+chromium cellar: message hello Mara in cellar
+chromium cellar: close 1011 message failed
+chromium nowhere: error
+chromium nowhere: close 1006 
+chromium anonymous: open
+chromium anonymous: message hello anonymous in kitchen
+chromium anonymous: close 1000 
+PASS chromium (153.0.8010.12)
+firefox kitchen: open
+firefox kitchen: message hello Mara in kitchen
+firefox kitchen: message kitchen: hi
+firefox kitchen: message kitchen: ü€😀 and 𝄞
+firefox kitchen: 100 answers in order: true
+firefox kitchen: close 1000 
+firefox hall: open
+firefox hall: message hello Mara in hall
+firefox hall: close 1009 a message longer than 64 bytes
+firefox attic: open
+firefox attic: message hello Mara in attic
+firefox attic: close 1008 asked to
+firefox cellar: open
+firefox cellar: message hello Mara in cellar
+firefox cellar: close 1011 message failed
+firefox nowhere: error
+firefox nowhere: close 1006 
+firefox anonymous: open
+firefox anonymous: message hello anonymous in kitchen
+firefox anonymous: close 1000 
+PASS firefox (161.0)
+webkit kitchen: open
+webkit kitchen: message hello Mara in kitchen
+webkit kitchen: message kitchen: hi
+webkit kitchen: message kitchen: ü€😀 and 𝄞
+webkit kitchen: 100 answers in order: true
+webkit kitchen: close 1000 
+webkit hall: open
+webkit hall: message hello Mara in hall
+webkit hall: close 1009 a message longer than 64 bytes
+webkit attic: open
+webkit attic: message hello Mara in attic
+webkit attic: close 1008 asked to
+webkit cellar: open
+webkit cellar: message hello Mara in cellar
+webkit cellar: close 1011 message failed
+webkit nowhere: error
+webkit nowhere: close 1006 
+webkit anonymous: open
+webkit anonymous: message hello anonymous in kitchen
+webkit anonymous: close 1000 
+PASS webkit (26.6)

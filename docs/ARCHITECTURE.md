@@ -1,8 +1,14 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.1, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.2, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
+
+**Status.** A-W1 to A-W3 are built and checked (section 8): the endpoint API, RFC 6455 on Scala EE Servlet 1.1's upgrade
+seam (A-S5, Servlet `dd95d76`), the endpoints as CDI beans. 92 tests pass on the JVM and Node.js; Chromium, Firefox and
+WebKit pass the browser check, and Autobahn's fuzzing client finds 242 of 245 cases OK and 3 informational, none
+failed or non-strict, on the JVM, in a GraalVM native image without metadata and on Node.js. Nothing is published; the
+first release is the family's 1.1, after Servlet 1.1 (`docs/release.md`).
 
 ## 1. Purpose and scope
 
@@ -60,10 +66,10 @@ Node.js. The licence is MIT. Nothing is pushed or published without the owner.
 | `websocket-tests/` | not published | the above, MUnit | JVM, Node.js |
 | `websocket-cdi-tests/` | not published | the above, `scala-ee-servlet-cdi`, Scala EE CDI's plug-in | JVM, Node.js |
 
-Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.0.1, Servlet 1.0.0 until its 1.1 brings the seam of 6.3
-(A-S5), then 1.1.0-SNAPSHOT. The version is `1.1.0-SNAPSHOT`, the family's line; the first release is the family's 1.1.
-The adapter to Servlet's seam lives in `websocket/src/main/scala-servlet-1.1/` and is compiled when `servletV` is 1.1;
-on 1.0 a placeholder in `scala-servlet-1.0/` refuses handshakes, so that everything else is built and tested meanwhile.
+Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.0.1, Servlet 1.1.0-SNAPSHOT (its seam of 6.3, A-S5;
+from the local Ivy repository until the family's 1.1 is released). The version is `1.1.0-SNAPSHOT`, the family's line;
+the first release is the family's 1.1. Until Servlet's seam existed, a placeholder adapter refused handshakes, so that
+the rest was built and tested meanwhile; it is gone since the build uses Servlet 1.1.
 
 ## 5. The API (`com.anjunar.scalaee.websocket`)
 
@@ -216,20 +222,28 @@ Reflection's dispatchers, reports failures and releases the instance.
   FIPS 180's SHA-1 vectors, UTF-8 edge cases), the connection on an in-memory transport (fragments, pings, every way of
   closing, every violation and its code, the time-outs, the shutdown hook), the endpoint model (callbacks and their
   arguments, WS101 to WS107, discovery) and a connection's life through `EndpointSession`.
-* **Through the container** (after A-S5; `websocket-tests/src/test/scala-servlet-1.1`, MUnit on the JVM and Node.js):
-  the handshake and its refusals, the configurator's headers, messages both ways, the close and idle time-outs, the
-  server's stop, violations and a client that goes away, on Scala EE Servlet's in-memory engine.
-* **CDI** (after A-S5; `websocket-cdi-tests`): an endpoint and its configurator created through CDI's `Unmanaged` with
-  injection, `@PostConstruct` and `@PreDestroy`, with the CDI integration installed before and after; an endpoint that
-  is an application-scoped bean shared by every connection.
-* **A browser** (after A-S5; `websocket-tests/browser/browser-check.mjs`): Chromium, Firefox and WebKit through
-  Playwright against the test server (`TestServer`) on the JVM's engine and Node's: a login in the HTTP session that the
-  handshake reads, messages with characters outside the BMP, 100 messages in order, the limit (1009), the endpoint's
-  close (1008), a failing method (1011), an unknown path, an anonymous connection.
-* **Autobahn** (after A-S5; `websocket-tests/autobahn/run-autobahn.ps1`): Autobahn's fuzzing client (wstest) against
-  the test server's `/echo` on both engines, the cases for text frames and closing (1.1, 2, 3, 4, 5, 6, 7, 9.1, 10;
-  not 1.2 and 9.2's binary echo, not 12 and 13's compression), 245 cases. Checked against wstest's own echo server:
-  236 OK, 6 NON-STRICT, 3 INFORMATIONAL.
+* **Through the container** (`ContainerSuite`, MUnit on the JVM and Node.js, 8 tests): the handshake and its
+  refusals, the configurator's headers, messages both ways, the close and idle time-outs, the server's stop, violations
+  and a client that goes away, on Scala EE Servlet's in-memory engine, with a deployment that has no servlet.
+* **CDI** (`websocket-cdi-tests`, `websocketCdiTests/test` and `websocketCdiTestsJS/test`, 3 tests): an endpoint and its
+  configurator created through CDI's `Unmanaged` with injection, `@PostConstruct` and `@PreDestroy`, with the CDI
+  integration installed before and after; an endpoint that is an application-scoped bean shared by every connection.
+* **Over sockets** (`websocket-tests/run-e2e.ps1`): the test server (`TestServer`) on the JVM's engine on HotSpot, the
+  same as a GraalVM native image built without any reachability metadata (`--exact-reachability-metadata`), and on
+  Node's engine linked to JavaScript, each checked by
+  * **browsers** (`websocket-tests/browser/browser-check.mjs`): Chromium 153, Firefox 161 and WebKit 26.6 through
+    Playwright: a login in the HTTP session that the handshake reads, messages with characters outside the BMP, 100
+    messages in order, the limit (1009), the endpoint's close (1008), a failing method (1011), an unknown path, an
+    anonymous connection. When the client closes, the server answers with the code alone, so a browser reports an
+    empty reason (RFC 6455 7.1.5);
+  * **Autobahn** (`websocket-tests/autobahn/run-autobahn.ps1`): Autobahn's fuzzing client (wstest, AutobahnTestSuite
+    25.10.1) against the test server's `/echo`, the cases for text frames and closing (1.1, 2, 3, 4, 5, 6, 7, 9.1, 10;
+    not 1.2 and 9.2's binary echo, not 12 and 13's compression), 245 cases.
+
+  Results of 2026-12-08 (`docs/evidence/`): every browser passes on all three servers; Autobahn gives 242 OK and 3
+  INFORMATIONAL on all three, none NON-STRICT or FAILED. The informational ones are informational by definition: 7.1.6
+  (how long a large message and a close take) and 7.13.1 and 7.13.2 (close codes 5000 and 65535, answered with 1002).
+  For comparison, wstest's own echo server: 236 OK, 6 NON-STRICT, 3 INFORMATIONAL.
 
 ## 9. Decisions and open questions
 
@@ -250,10 +264,11 @@ Reflection's dispatchers, reports failures and releases the instance.
 
 | Id | To | Request | State |
 |---|---|---|---|
-| XR-W1 | Servlet | The upgrade seam of 6.3 (A-S5): `ProtocolUpgrade.upgrade` and `exchange`, the 1.1 members of `UpgradedConnection`, `UpgradeIdleTimeoutException`, `ServerOptions.UpgradeIdleTimeout` | Being built by Servlet's thread (seen in its working tree on 2026-12-08) |
+| XR-W1 | Servlet | The upgrade seam of 6.3 (A-S5): `ProtocolUpgrade.upgrade` and `exchange`, the 1.1 members of `UpgradedConnection`, `UpgradeIdleTimeoutException`, `ServerOptions.UpgradeIdleTimeout` | **Done**: Servlet `dd95d76` (A-S5), 1.1.0-SNAPSHOT published locally on 2026-12-08, the API as this adapter expected it |
 
 ## 11. Log
 
 | Date | What |
 |---|---|
 | 2026-12-08 | Repository created; draft 0.1; API, protocol, endpoint model and filter written; 35 unit tests green on the JVM and Node.js against Servlet 1.0.0 with the placeholder seam |
+| 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now |

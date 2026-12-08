@@ -31,7 +31,8 @@ const expected = [
   'kitchen: message kitchen: hi',
   'kitchen: message kitchen: ü€😀 and 𝄞',
   'kitchen: 100 answers in order: true',
-  'kitchen: close 1000 done',
+  // The client closed: the server answers with the code alone, so the browser reports an empty reason (RFC 6455 7.1.5).
+  'kitchen: close 1000 ',
   'hall: open',
   'hall: message hello Mara in hall',
   'hall: close 1009 a message longer than 64 bytes',
@@ -45,7 +46,7 @@ const expected = [
   'nowhere: close 1006 ',
   'anonymous: open',
   'anonymous: message hello anonymous in kitchen',
-  'anonymous: close 1000 bye'
+  'anonymous: close 1000 '
 ]
 
 // Runs in the page: the scenarios, each on its own connection.

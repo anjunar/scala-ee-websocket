@@ -1,0 +1,40 @@
+  11,43MiB (50,06%) for code area:    16.682 compilation units
+  10,81MiB (47,36%) for image heap:  157.530 objects and 6 resources
+ 601,53KiB ( 2,57%) for other data
+  22,83MiB in total image size, 22,83MiB in total file size
+------------------------------------------------------------------------------------------------------------------------
+Top 10 origins of code area:                                Top 10 object types in image heap:
+   1,06MiB o.g.n.runtime/com.oracle.svm.core.code              2,77MiB byte[] for code metadata
+ 834,92KiB java.base/java.util                                 2,07MiB byte[] for string data
+ 801,46KiB scala.collection.immutable                          1,14MiB java.base/java.lang.String
+ 450,18KiB java.base/java.lang.invoke                        881,35KiB java.base/java.lang.Class
+ 437,13KiB java.base/java.lang                               706,23KiB o.g.n.runtime/c.o.s.core.hub.DynamicHubCompanion
+ 434,62KiB java.base/com.sun.crypto.provider                 540,09KiB heap alignment
+ 378,60KiB com.anjunar.scalaee.servlet.container.internal    393,94KiB byte[] for general heap data
+ 345,17KiB java.base/java.util.concurrent                    268,67KiB java.base/java.lang.Object[]
+ 316,68KiB java.base/java.text                               235,00KiB byte[] for reflection metadata
+ 296,76KiB java.base/java.util.stream                        176,87KiB java.base/java.lang.String[]
+   6,17MiB for 213 more packages                               1,71MiB for 1529 more object types
+                            Use '--emit build-report' to create a report with more details.
+------------------------------------------------------------------------------------------------------------------------
+Security report:
+ - Binary includes Java deserialization.
+ - CycloneDX SBOM with 14 component(s) is embedded in binary (827B).
+ - Advanced obfuscation not enabled; enable with '-H:AdvancedObfuscation=""' (experimental support).
+------------------------------------------------------------------------------------------------------------------------
+Recommendations:
+ G1GC: Use the G1 GC ('--gc=G1') for improved latency and throughput.
+ PGO:  Use Profile-Guided Optimizations ('--pgo') for improved throughput.
+ FUTR: Use '--future-defaults=all' to prepare for future releases.
+ HEAP: Set max heap for improved and more predictable memory usage.
+ CPU:  Enable more CPU features with '-march=native' for improved performance.
+------------------------------------------------------------------------------------------------------------------------
+                       3,0s (3,8% of total time) in 593 GCs | Peak RSS: 2,56GiB | CPU load: 5,34
+------------------------------------------------------------------------------------------------------------------------
+Build artifacts:
+ C:\Users\Patrick\IdeaProjects\scala-ee-websocket\target\e2e\test-server.exe (executable, 22,83MiB)
+========================================================================================================================
+Finished generating 'test-server' in 1m 19s.
+
+The build process encountered 4 warnings.
+

@@ -57,6 +57,8 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
 lazy val notPublished = Seq(publish / skip := true)
 
+lazy val testServerClasspath = taskKey[File]("Writes the JVM test server's class path to target/test-server.classpath (8).")
+
 // The published modules' JVM rows are compared with the release SCALA_EE_API_BASELINE names (MiMa's plug-in resolves
 // it; `apiCheck` runs MiMa and TASTy-MiMa on it), as in the siblings. No release exists before 1.1. Only on the Scala
 // version releases are built with: another compiler writes other generic signatures.
@@ -124,7 +126,15 @@ lazy val websocketTests = projectMatrix
   .jvmPlatform(scalaVersions = Seq(scalaV), settings = Seq(
     run / fork := true,
     run / javaOptions += "-Dstdout.encoding=UTF-8",
-    Compile / mainClass := Some("com.anjunar.scalaee.websocket.tests.server.TestServer")
+    Compile / mainClass := Some("com.anjunar.scalaee.websocket.tests.server.TestServer"),
+    // The test server's class path for websocket-tests/run-e2e.ps1, which starts it outside sbt (8).
+    testServerClasspath := Def.uncached {
+      val conv = fileConverter.value
+      val cp   = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toFile.getAbsolutePath)
+      val out  = (ThisBuild / baseDirectory).value / "target" / "test-server.classpath"
+      IO.write(out, cp.mkString(java.io.File.pathSeparator))
+      out
+    }
   ))
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking ++ Seq(
     // The test server (websocket-tests/.../server/TestServer.scala) as the linked program's main.
@@ -144,6 +154,8 @@ lazy val websocketCdiTests = projectMatrix
     name            := "scala-ee-websocket-cdi-tests",
     notPublished,
     reflectionScope := ReflectionScope.All,
+    // The suites are no beans: Reflection need not describe them (it would warn about MUnit's generic members).
+    Test / reflectionScope := ReflectionScope.Annotated,
     cdiApplication  := true,
     libraryDependencies ++= Seq(
       "com.anjunar"   %% "scala-ee-servlet-cdi"     % servletV,

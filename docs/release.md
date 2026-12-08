@@ -39,8 +39,9 @@ GitHub does not exist yet: it is created when the owner says so.
 
 1. Scala EE Reflection 1.0.1 and Scala EE Servlet 1.1.0 on Maven Central; `servletV` in `build.sbt` set to `1.1.0`
    instead of the snapshot, the Reflection plug-in in `project/plugins.sbt` on `1.0.1`.
-2. The checks green: `websocketTests/test` and `websocketTestsJS/test`, the end-to-end tests of
-   `docs/ARCHITECTURE.md` 8, and `apiCheck`.
+2. The checks green: `websocketTests/test`, `websocketTestsJS/test`, `websocketCdiTests/test`,
+   `websocketCdiTestsJS/test`, `apiCheck`, and `websocket-tests/run-e2e.ps1` with the three engines (the browsers and
+   Autobahn; `docs/ARCHITECTURE.md` 8).
 
 ## 4. Releasing 1.1.0
 

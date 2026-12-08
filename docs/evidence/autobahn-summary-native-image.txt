@@ -1,0 +1,7 @@
+Autobahn fuzzing client against scala-ee-websocket-native-image (ws://127.0.0.1:49208/echo), 245 cases
+INFORMATIONAL 3
+OK 242
+
+7.1.6 INFORMATIONAL, close INFORMATIONAL, remote close code 1000
+7.13.1 INFORMATIONAL, close INFORMATIONAL, remote close code 1002
+7.13.2 INFORMATIONAL, close INFORMATIONAL, remote close code 1002

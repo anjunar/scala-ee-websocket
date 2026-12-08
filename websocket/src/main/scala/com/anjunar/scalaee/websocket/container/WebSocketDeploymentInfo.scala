@@ -10,7 +10,8 @@ import com.anjunar.scalaee.websocket.internal.{EndpointModel, PathTemplate, Upgr
 
 /** The WebSocket endpoints of a servlet deployment (docs/ARCHITECTURE.md 7.1; Undertow's `WebSocketDeploymentInfo`):
   * classes that carry `@ServerEndpoint`, added one by one or found in Scala EE Reflection's registry, and the limits of
-  * their connections. [[install]] adds them to a [[DeploymentInfo]] as a filter that answers the handshakes:
+  * their connections. [[install]] adds them to a servlet deployment's `DeploymentInfo` as a filter that answers the
+  * handshakes:
   *
   * {{{
   * val info = Servlets.deployment.setContextPath("/").addServlet(…)

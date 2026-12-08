@@ -46,12 +46,13 @@ class PlaySocket: …
 
 With Scala EE Servlet's CDI integration installed, endpoints and configurators are CDI beans.
 
-**Status.** Draft 0.1 of the design ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)); items A-W1 and A-W2 of the Anjunar
-stack plan are written: the endpoint API, the protocol (frames, fragments, pings, the closing handshake, fail-fast
-UTF-8 validation, limits and time-outs), the endpoint model with deployment problems WS101 to WS107, and the handshake
-filter, with 35 unit tests on the JVM and Node.js. Handshakes need Scala EE Servlet 1.1's upgrade seam (its item A-S5);
-until the build uses it, a placeholder refuses them. Then come the end-to-end tests: the container on both engines, a
-browser, Autobahn's fuzzing client (A-W3). Nothing is published; the first release is the family's 1.1.
+**Status.** Items A-W1 to A-W3 of the Anjunar stack plan are built (draft 0.2 of the design,
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)): the endpoint API, the protocol (frames, fragments, pings, the closing
+handshake, fail-fast UTF-8 validation, limits and time-outs) on Scala EE Servlet 1.1's upgrade seam, the endpoint model
+with deployment problems WS101 to WS107, the handshake filter, endpoints as CDI beans. 92 tests pass on the JVM and
+Node.js. Over sockets, Chromium, Firefox and WebKit pass the browser check, and Autobahn's fuzzing client finds 242 of
+245 cases OK and 3 informational, none failed, on the JVM, in a GraalVM native image without metadata and on Node.js
+(`docs/evidence/`). Nothing is published; the first release is the family's 1.1, after Servlet 1.1.
 
 **What it leaves out**, because the application it is built for does not use it: a client, binary messages in the API,
 subprotocols and extensions, encoders and decoders, partial messages, programmatic endpoints. The design's section 1
@@ -70,10 +71,16 @@ sbt 2.1, Scala 3.9.0, JDK 25, Node.js 26 for Scala.js. The siblings come from th
 is on Maven Central: Scala EE Reflection 1.0.1, Scala EE Servlet.
 
 ```text
-sbt websocketTests/test websocketTestsJS/test   # the unit tests on the JVM and Node.js
-sbt apiCheck                                    # MiMa and TASTy-MiMa: the published modules against themselves and SCALA_EE_API_BASELINE
-sbt publishAllLocal                             # the four published artifacts into the local Ivy repository (docs/release.md)
+sbt websocketTests/test websocketTestsJS/test         # unit tests and the container's, on the JVM and Node.js
+sbt websocketCdiTests/test websocketCdiTestsJS/test   # endpoints as CDI beans
+sbt apiCheck                                          # MiMa and TASTy-MiMa: the published modules against themselves and SCALA_EE_API_BASELINE
+sbt publishAllLocal                                   # the four published artifacts into the local Ivy repository (docs/release.md)
+sbt websocketTests/testServerClasspath websocketTestsJS/fastLinkJS
+pwsh -File websocket-tests/run-e2e.ps1 -Wstest <wstest>   # browsers and Autobahn over sockets (docs/ARCHITECTURE.md 8)
 ```
+
+The browser check takes Playwright from Scala EE UI's checkout next to this one (or `PLAYWRIGHT_DIR`); Autobahn's
+`wstest` needs Python 2.7 (AutobahnTestSuite has no Python 3 version).
 
 ## Licence
 
