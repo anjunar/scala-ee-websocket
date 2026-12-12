@@ -7,7 +7,7 @@ tags or pushes.
 
 This repository is new for the family's 1.1 (the owner's decision of 2026-12-08, `ANJUNAR-STACK-PLAN.md` Q-AS2): its
 first release is `1.1.0`, published together with the siblings' 1.1 and after Scala EE Servlet 1.1, whose upgrade
-seam it needs. Until then its siblings come from the local Ivy repository.
+seam it needs.
 
 ## 1. What 1.1 contains
 
@@ -71,3 +71,10 @@ pwsh -File scripts/publish-central.ps1 -SkipPublishSigned -PublishingType USER_M
 
 and publish the deployment in the Portal's web interface. Central may stay in PUBLISHING longer than the script polls;
 a timeout is not a failed release, so check the deployment's state and never upload twice.
+
+## 1.1.0, released on 2026-12-13
+
+The twelve members of the family were published together, on the owner's word: in a release clone the branch `1.1.x`,
+the release commit and the tag `v1.1.0`, the signed bundle from that tag, the upload as `USER_MANAGED`, and the Portal's
+release of each member after the ones it depends on. Every sibling and plug-in is named at 1.1.0. `1.1.x` goes on as
+1.1.1-SNAPSHOT and `master` as 1.2.0-SNAPSHOT, both on the siblings' releases from Maven Central; the API is compared with 1.1.0 from here on.
