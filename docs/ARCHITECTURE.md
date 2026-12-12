@@ -72,9 +72,8 @@ Node.js. The licence is MIT. Nothing is pushed or published without the owner.
 | `websocket-tests/` | not published | the above, MUnit | JVM, Node.js |
 | `websocket-cdi-tests/` | not published | the above, `scala-ee-servlet-cdi`, Scala EE CDI's plug-in | JVM, Node.js |
 
-Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.0.1, Servlet 1.1.0-SNAPSHOT (its seam of 6.3, A-S5;
-from the local Ivy repository until the family's 1.1 is released). The version is `1.1.0-SNAPSHOT`, the family's line;
-the first release is the family's 1.1. Until Servlet's seam existed, a placeholder adapter refused handshakes, so that
+Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.1.0, Servlet 1.1.0 (its seam of 6.3, A-S5). The first release is the family's
+1.1.0. Until Servlet's seam existed, a placeholder adapter refused handshakes, so that
 the rest was built and tested meanwhile; it is gone since the build uses Servlet 1.1.
 
 ## 5. The API (`com.anjunar.scalaee.websocket`)

@@ -15,23 +15,22 @@ them.
 
 ```scala
 // project/plugins.sbt
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.0.1")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.1.0")
 
 // build.sbt
 lazy val app = project
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(
     reflectionScope := ReflectionScope.Annotated, // the endpoints, and the configurators they name (@reflect)
-    libraryDependencies += "com.anjunar" %% "scala-ee-websocket" % "1.1.0-SNAPSHOT"
+    libraryDependencies += "com.anjunar" %% "scala-ee-websocket" % "1.1.0"
   )
 ```
 
 `scala-ee-websocket` brings the API and Scala EE Servlet. It needs sbt 2.1 and Scala 3.9.0 or later; the family is
 built and checked on JDK 25.
 
-WebSocket has no release yet, so nothing of it is on Maven Central; its first release is the family's 1.1, after
-Servlet 1.1, whose upgrade seam it runs on. The branch `master` builds 1.1.0-SNAPSHOT: `sbt publishAllLocal` puts it
-into the local Ivy repository, here and in Scala EE Servlet's repository.
+1.1.0 is the current release, on Maven Central under `com.anjunar`. The branch `master` builds the next version's
+snapshot, which is not published: `sbt publishAllLocal` puts it into the local Ivy repository.
 
 ## A first example
 
@@ -100,8 +99,8 @@ In this repository:
 
 ## Building from source
 
-sbt 2.1, Scala 3.9.0, JDK 25, Node.js 26 for Scala.js. Scala EE Servlet comes as 1.1.0-SNAPSHOT from the local Ivy
-repository (`sbt publishAllLocal` in its repository), Reflection and CDI from Maven Central.
+sbt 2.1, Scala 3.9.0, JDK 25, Node.js 26 for Scala.js. Scala EE Servlet,
+Reflection and CDI come from Maven Central.
 
 ```text
 sbt websocketTests/test websocketTestsJS/test         # unit tests and the container's, on the JVM and Node.js

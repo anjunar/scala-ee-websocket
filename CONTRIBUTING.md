@@ -20,19 +20,18 @@ change that departs from a decision says so and changes the document too.
 
 ## Building and testing
 
-[Building from source](README.md#building-from-source) in the README names the tools and the commands. `master` builds
-on Scala EE Servlet as 1.1.0-SNAPSHOT; until 1.1.0 is on Maven Central, publish it from its own `master` first
-(`sbt publishAllLocal`).
+[Building from source](README.md#building-from-source) in the README names the tools and the commands. The other
+members it builds on come from Maven Central.
 
 There is no continuous integration in this repository yet. Run the README's checks that your change touches, and name
 them in the pull request with the platform you ran them on.
 
 ## Pull requests
 
-- Branch from `master`, which becomes the first release (1.1.0).
+- Branch from `master`, which is the next minor release (1.2). The branch `1.1.x` takes only fixes for 1.1, and a fix
+  goes to `master` first.
 - A fix brings a test that fails without it. A new feature brings tests for every platform its module is built for.
-- From the first release on, the public API stays binary and TASTy compatible, which `sbt apiCheck` checks with MiMa
-  and TASTy-MiMa.
+- What 1.1 published stays binary and TASTy compatible: `sbt apiCheck` (MiMa and TASTy-MiMa) has to pass.
 - Library code uses no run-time reflection and no class loading by name: what the code has to know about classes comes
   from Scala EE Reflection at build time.
 - A change that a user notices gets an entry at the top of [CHANGELOG.md](CHANGELOG.md), under the version that is not

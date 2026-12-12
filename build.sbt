@@ -71,10 +71,9 @@ lazy val apiBaselineSettings = Seq(
 lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.CommonJSModule)))
 
 // Scala EE Servlet 1.1, for its upgrade seam (A-S5, F-AS10: `ProtocolUpgrade`, writes that report completion, reads
-// that report errors, an idle time-out, a shutdown hook; Servlet dd95d76). Its snapshot from the local Ivy repository
-// until the family's 1.1 is released.
-lazy val servletV = "1.1.0-SNAPSHOT"
-lazy val cdiV     = "1.0.0"
+// that report errors, an idle time-out, a shutdown hook).
+lazy val servletV = "1.1.0"
+lazy val cdiV     = "1.1.0"
 lazy val munitV   = "1.2.0"
 
 /** The endpoint API (5). Its annotation classes carry `@reflect`, so that Reflection describes them and the endpoint
