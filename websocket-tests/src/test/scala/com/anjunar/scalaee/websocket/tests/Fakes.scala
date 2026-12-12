@@ -13,6 +13,10 @@ final class FakeTransport extends Transport:
   var shutdownHook: () => Unit        = null
   /** Writes fail with this, as a write the client does not take fails with Servlet's `WriteTimeoutException`. */
   var failWrites: Throwable           = null
+  /** True: a write waits, as one to a client that does not read, until [[clientReads]]. */
+  var stuck                           = false
+  var paused                          = false
+  private val waiting                 = mutable.Queue.empty[(Array[Byte], () => Unit, Throwable => Unit)]
   /** False: `close` does not end reading, which the test ends later (the JVM's engine, where another thread reads). */
   var endOnClose                      = true
   private var data: Array[Byte] => Unit = null
@@ -27,6 +31,7 @@ final class FakeTransport extends Transport:
   def write(bytes: Array[Byte], done: () => Unit, failed: Throwable => Unit): Unit =
     if closed then failed(new java.io.IOException("closed"))
     else if failWrites != null then failed(failWrites)
+    else if stuck then waiting.enqueue((bytes, done, failed))
     else
       written += bytes
       done()
@@ -37,6 +42,17 @@ final class FakeTransport extends Transport:
       if endOnClose then finish()
   def setIdleTimeout(millis: Long): Unit = idle = millis
   def onShutdown(hook: () => Unit): Unit = shutdownHook = hook
+  def writeBlocks: Boolean = false
+  def pause(): Unit  = paused = true
+  def resume(): Unit = paused = false
+
+  /** The client reads everything that waits. */
+  def clientReads(): Unit =
+    stuck = false
+    while waiting.nonEmpty do
+      val (bytes, done, _) = waiting.dequeue()
+      written += bytes
+      done()
 
   def send(bytes: Array[Byte]): Unit = if !ended then data(bytes)
   def clientEnds(): Unit =

@@ -1,7 +1,10 @@
 package com.anjunar.scalaee.websocket.tests
 
-import com.anjunar.scalaee.http.testing.TestResponse
+import com.anjunar.scalaee.http.AllowedOrigins
+import com.anjunar.scalaee.http.testing.{TestRequest, TestResponse}
+import com.anjunar.scalaee.servlet.{Authentication, FilterChain, UserPrincipal}
 import com.anjunar.scalaee.servlet.container.Servlets
+import com.anjunar.scalaee.servlet.http.{HttpFilter, HttpServletRequest, HttpServletResponse}
 import com.anjunar.scalaee.servlet.testkit.{ServletTestKit, TestServer}
 import com.anjunar.scalaee.websocket.container.WebSocketDeploymentInfo
 
@@ -66,6 +69,77 @@ class ContainerSuite extends munit.FunSuite:
     }*).status, 400)
     assertEquals(server.get("/nowhere", handshake*).status, 404)
     assertEquals(server.get("/rooms/", handshake*).status, 404)
+  }
+
+  test("a page of another origin may not connect: 403, before the configurator (WS-1)") {
+    val server = deploy()
+    def status(s: TestServer, headers: (String, String)*): Int = page(s, headers*).status
+    def page(s: TestServer, headers: (String, String)*): TestResponse =
+      s.send(TestRequest("GET", "/who", (("Host" -> "shop.example") +: handshake) ++ headers))
+    assertEquals(status(server), 101) // no browser
+    assertEquals(status(server, "Origin" -> "https://shop.example"), 101)
+    assertEquals(status(server, "Origin" -> "https://evil.example"), 403)
+    assertEquals(status(server, "Origin" -> "https://blog.shop.example"), 403)
+    assertEquals(status(server, "Origin" -> "null"), 403)
+    assertEquals(status(server, "Origin" -> "https://shop.example", "Origin" -> "https://evil.example"), 403)
+    assertEquals(page(server, "Origin" -> "https://evil.example").header("X-Who-Seen"), None)
+    val named = deploy(_.setAllowedOrigins(AllowedOrigins.own.and("http://localhost:5173")))
+    assertEquals(status(named, "Origin" -> "http://localhost:5173"), 101)
+    assertEquals(status(named, "Origin" -> "https://shop.example"), 101)
+    assertEquals(status(named, "Origin" -> "https://evil.example"), 403)
+    assertEquals(status(deploy(_.setAllowedOrigins(AllowedOrigins.any)), "Origin" -> "https://evil.example"), 101)
+  }
+
+  /** `/login` starts a session, `/logout` invalidates it; `X-User` signs a request in. */
+  private def withSessions(configure: WebSocketDeploymentInfo => WebSocketDeploymentInfo = identity): TestServer =
+    val info = Servlets.deployment.setDefaultSessionTimeout(60)
+    info.addFilter(Servlets.filter("user", new HttpFilter:
+      override protected def doFilter(rq: HttpServletRequest, rs: HttpServletResponse, chain: FilterChain): Unit =
+        rq.getHeader("X-User").foreach { name =>
+          rq.setAuthentication(new Authentication:
+            def principal: UserPrincipal            = UserPrincipal(name)
+            def authType: String                    = "TEST"
+            def isUserInRole(role: String): Boolean = false)
+        }
+        if rq.requestURI == "/login" then { val _ = rq.getSession() }
+        else if rq.requestURI == "/logout" then rq.getSession(false).foreach(_.invalidate())
+        else chain.doFilter(rq, rs)
+    )).addFilterUrlMapping("user", "/*")
+    configure(WebSocketDeploymentInfo().discover("com.anjunar.scalaee.websocket.tests.fixtures")).install(info)
+    val server = ServletTestKit.deploy(info)
+    server.engine.keepUpgradedOpen = true
+    server
+
+  private def cookie(r: TestResponse): (String, String) = "Cookie" -> r.header("Set-Cookie").get.takeWhile(_ != ';')
+
+  test("a signed-in user's connections end with the HTTP session (WS-2)") {
+    val server = withSessions()
+    val mine   = cookie(server.get("/login"))
+    val other  = cookie(server.get("/login"))
+    val a      = open(server, "/rooms/a", mine, "X-User" -> "ada")
+    val b      = open(server, "/rooms/b", mine, "X-User" -> "ada")
+    val c      = open(server, "/rooms/c", other, "X-User" -> "bob")
+    val nobody = open(server, "/rooms/d", mine)
+    server.engine.clientSends(b, ClientFrames.close(1000)) // gone before: nothing more is sent to it
+    val _      = server.get("/logout", mine)
+    assertEquals(sent(a), Seq("close 1008 the HTTP session ended"))
+    assertEquals(sent(b), Seq("close 1000"))
+    assertEquals(sent(c), Nil)
+    assertEquals(sent(nobody), Nil)
+    assertEquals(server.errors, Nil)
+  }
+
+  test("and with its expiry, unless the deployment says otherwise (WS-2)") {
+    val server = withSessions()
+    val r      = open(server, "/rooms/a", cookie(server.get("/login")), "X-User" -> "ada")
+    server.advance(59 * 60000L)
+    assertEquals(sent(r), Nil)
+    server.advance(5 * 60000L)
+    assertEquals(sent(r), Seq("close 1008 the HTTP session ended"))
+    val keeps = withSessions(_.setCloseWithSession(false))
+    val k     = open(keeps, "/rooms/a", cookie(keeps.get("/login")), "X-User" -> "ada")
+    keeps.advance(90 * 60000L)
+    assertEquals(sent(k), Nil)
   }
 
   test("the configurator sees the request and sets the 101's headers") {

@@ -1,6 +1,6 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.4, 2026-12-08. The newest member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.5, 2026-12-12. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
 
@@ -10,8 +10,11 @@ WebKit pass the browser check, and Autobahn's fuzzing client finds 242 of 245 ca
 failed or non-strict, on the JVM, in a GraalVM native image without metadata and on Node.js. Drafts 0.3 and 0.4
 follow Servlet's write time-out (A-S2, Servlet `d2a1785`; on Node.js's upgraded connections XR-W2, Servlet `27e2a3c`):
 a send the client does not take ends the connection with `@OnError` and 1006, on both platforms, the same whichever
-thread notices first (6.4, 6.5). Nothing is published; the first release is the family's
-1.1, after Servlet 1.1 (`docs/release.md`).
+thread notices first (6.4, 6.5). Draft 0.5 fixes what the family's security review of 2026-12-12 found
+(`IdeaProjects/SCALA-EE-SECURITY-REVIEW.md`, WS-1 to WS-4): a page of another origin may not connect (6.1), a signed-in
+user's connections end with the HTTP session (7.2), and a client that does not read holds up neither whoever sends to
+it nor the server's timers (6.4, 6.6). Nothing is published; the first release is the family's 1.1, after Servlet 1.1
+(`docs/release.md`).
 
 ## 1. Purpose and scope
 
@@ -33,7 +36,7 @@ beans. Left out on purpose, each an addition later if an application needs it:
 | Encoders and decoders, partial messages, `@OnMessage` results | The stack sends JSON strings it encodes itself |
 | `getBasicRemote` / `getAsyncRemote`, pings from the server, `setMaxIdleTimeout` per session | `Session.sendText` returns a `Future` (5.3); the deployment's idle time-out (6.4) |
 | Programmatic endpoints (`Endpoint`, `ServerApplicationConfig`), `ServerContainer.addEndpoint` at run time | `WebSocketDeploymentInfo.addEndpoint` or `discover()` (7.1) |
-| `checkOrigin`, refusing a handshake from the configurator | The stack admits after the 101 and closes with 1008 and a reason the client shows |
+| Refusing a handshake from the configurator | The stack admits after the 101 and closes with 1008 and a reason the client shows. Jakarta's `checkOrigin` is the deployment's `setAllowedOrigins` (6.1) |
 
 ## 2. The owner's rules, as they apply here
 
@@ -107,9 +110,9 @@ after it. An endpoint without `@OnMessage` answers a text message with 1003.
 
 `Session`: `id`, `isOpen`, `requestUri`, `queryString`, `pathParameters`, `userProperties` (a mutable map per
 connection, filled by the configurator), `sendText(text): Future[Unit]`, `close()`, `close(reason)`. Safe from any
-thread; messages go out whole and in the order their calls took the connection's lock. On the JVM `sendText` blocks
-until the frame is written and its future is complete when it returns; on Node.js it completes later. After the closing
-handshake began, `sendText` fails with an `IOException`.
+thread; messages go out whole and in the order their calls took the connection's lock. `sendText` never waits: the
+future completes when the frame is handed to the transport (ADR-W4, 6.6). After the closing handshake began, `sendText`
+fails with an `IOException`.
 
 `CloseReason(code: CloseCode, reasonPhrase: String = "")`; `CloseCode(code: Int)`; `CloseCodes` names the registered
 codes in Scala's case (`NormalClosure`, `GoingAway`, `ViolatedPolicy`, …). `close(reason)` refuses codes that may not
@@ -154,7 +157,19 @@ after the request has ended, so no request context is active in them, as with Ja
 
 Checked in the filter, before the configurator: `GET` (else 405), `Connection` with the `upgrade` option (400),
 `Sec-WebSocket-Version: 13` (else 426 with `Sec-WebSocket-Version: 13`), `Sec-WebSocket-Key` of 16 bytes in base64
-(400). The core checks HTTP/1.1, `Upgrade` and the absence of content when it switches (Servlet's RFC 9110 7.8 rule).
+(400), and the origin of the page that connects (403). The core checks HTTP/1.1, `Upgrade` and the absence of content
+when it switches (Servlet's RFC 9110 7.8 rule).
+
+**The origin** (RFC 6455 10.2, ADR-W6). A browser sends the user's cookies with a handshake of any page and applies no
+CORS rule to it, so a page of another origin would connect as the user and read what the endpoint sends. `SameSite=Lax`,
+the session cookie's default, keeps another site out, but not another origin of the same site: a sibling subdomain, a
+tenant's beside another's, another port. A handshake whose `Origin` the deployment's `AllowedOrigins` (Scala EE
+Servlet's) do not name is answered 403 before the configurator runs. The default is the request's own origin, the one
+with the host and port of `Host`; `setAllowedOrigins(AllowedOrigins.own.and(…))` names more, `AllowedOrigins.any` all,
+for a configurator that checks the origin itself or an endpoint that takes no account of cookies. A handshake without
+`Origin` comes from no browser and passes. Behind a proxy that puts an internal name into `Host`, name the public origin
+or let Servlet's `ProxyPeerAddressHandler` restore it.
+
 The 101 carries `Upgrade: websocket`, `Connection: Upgrade` (the core's) and `Sec-WebSocket-Accept`, base64 of SHA-1
 of the key and RFC 6455's GUID. SHA-1 is our own (`Sha1`, 60 lines), the same on every platform, because Scala.js has
 no `MessageDigest`; it serves the handshake only.
@@ -175,22 +190,35 @@ ignored. Server frames are whole and unmasked; a message goes out as one frame.
 
 `Transport` is what the protocol needs of Servlet's `UpgradedConnection` with its 1.1 additions (A-S5, F-AS10):
 `onData(data, end, error)` (a failed read reported, exactly one of `end` and `error`), `write(bytes, done, error)`,
-`close()`, `setIdleTimeout`, `onShutdown(hook)`. The adapter (`ServletSeam`) also takes the timers from the exchange's
-`Scheduler` and reports errors to the server's error listener. The protocol is tested against an in-memory transport.
+`writeBlocks`, `close()`, `pause()` and `resume()`, `setIdleTimeout`, `onShutdown(hook)`. The adapter (`ServletSeam`)
+also takes the timers from the exchange's `Scheduler` and reports errors to the server's error listener. The protocol is
+tested against an in-memory transport.
+
+**The outbox** (`Outbox`, ADR-W7). Whoever sends adds a frame to the connection's outbox and goes on; one writer at a
+time empties it, on a virtual thread of its own where a write waits for the client (`writeBlocks`, the JVM's engine) and
+at once where it does not (Node.js, the in-memory engine). While more than 256 KiB wait, nothing more is read from the
+client, whose messages and pings are what makes this side answer, until half of it is written. The transport closes once
+the outbox is empty, or with what is left in it when the close time-out passes.
 
 ### 6.4 Limits and time-outs
 
 `WebSocketDeploymentInfo`: `maxMessageSize` 64 KiB where `@OnMessage` sets none (Jakarta's default is unlimited; a
 server bounds it, ADR-W3), `closeTimeoutMillis` 5 s, `idleTimeoutMillis` 0 (none of its own: Servlet's
-`ServerOptions.UpgradeIdleTimeout`). On the idle time-out the connection says goodbye with 1001 "idle".
+`ServerOptions.UpgradeIdleTimeout`), `maxUnsentBytes` 8 MiB. On the idle time-out the connection says goodbye with 1001
+"idle".
 
 **A client that takes nothing.** Servlet's `ServerOptions.WriteTimeout` (1.1; 30 s by default, each 64 KiB of a write
 may take that long) ends a write the client takes nothing of: the send fails with Servlet's `WriteTimeoutException`,
 the connection closes, and `@OnError` hears it, then `@OnClose` 1006 with its message (6.5). A client that reads slowly
-but keeps reading is not cut off. On the JVM such a write blocks the sending thread until then (A-S2), and Servlet
-closes the connection abortively. On Node.js a write blocks nothing: what the client does not take waits in Node's
-buffer, the send's future stays incomplete, and the time-out runs while no piece leaves (XR-W2). Unlike the idle
+but keeps reading is not cut off. On the JVM such a write holds up the connection's writer until then (A-S2), and
+Servlet closes the connection abortively. On Node.js what the client does not take waits in Node's buffer, and the
+time-out runs while no piece leaves (XR-W2). On both the send's future stays incomplete meanwhile. Unlike the idle
 time-out, it does not end a connection that is only quiet; the server sends no pings.
+
+**A client that takes less than it is sent.** What waits for it is bounded by `maxUnsentBytes`: a message that would not
+fit fails with "the client is too slow", and the connection ends as after a failed write. A message that is larger by
+itself can be sent while nothing else waits. An application that sends much waits for a send's future before the next
+one.
 
 ### 6.5 Closing (RFC 6455 7)
 
@@ -199,7 +227,9 @@ time-out; the client's close frame (or the time-out, or the end of the stream) e
 endpoint's reason. The client's close frame is answered with its code (an empty one with an empty one; `@OnClose` sees
 1005) and `@OnClose` gets the client's reason. A close frame with one byte of payload, a code that may not be sent, or
 a phrase that is not UTF-8 fails the connection (1002, 1002, 1007). A failure (7.1.7) sends the close frame and closes
-at once; `@OnError` sees the violation, then `@OnClose` the code sent. An end without a close frame is 1006. A write
+once it is written; `@OnError` sees the violation, then `@OnClose` the code sent. Where the close frame, or anything
+before it, still waits for the client when the close time-out passes, the connection ends with 1006 instead of the
+endpoint's reason. An end without a close frame is 1006. A write
 that fails (the write time-out of 6.4, a reset) ends the connection: the send's future fails, nothing more is sent, the
 transport closes, and when reading ends, `@OnError` hears the write's failure and `@OnClose` 1006 with its message,
 once, whether the engine then ends reading or fails it, and on the JVM whichever thread notices first. The server
@@ -210,18 +240,23 @@ shutdown hook), and Servlet waits its `ShutdownTimeout` for them.
 
 What the client sends arrives on the connection's execution (its virtual thread on the JVM, the event loop on Node.js),
 one chunk at a time; `@OnOpen`, `@OnMessage`, `@OnError` and `@OnClose` run there, so on the JVM a callback may block
-(the stack's database calls) and holds up only its own connection. A lock orders state changes and writes; callbacks
-never run while it is held. On the JVM a write is made under that lock, so a client that takes nothing holds up the
-threads that send to it or close it (the shutdown hook's goodbye too) until Servlet's write time-out ends the write
-(6.4); before Servlet 1.1 that was for ever.
+(the stack's database calls) and holds up only its own connection. A lock orders state changes and the frames;
+callbacks never run while it is held, and neither does a write (the outbox, 6.3). So a client that takes nothing holds
+up its own writer and nobody else: not a thread that sends to many clients, not the one that closes it, not the engine's
+timer thread. Until draft 0.4 a write was made under the lock on the sender's thread. One client that did not read kept
+a broadcast waiting for the write time-out, and one that pinged a connection which the endpoint had closed, and did not
+read the pongs, stopped every timer of the server for good, the write time-out among them: the close time-out's task
+waited for the stuck write on the engine's only timer thread (the security review's WS-4; Servlet's part is XR-W3).
+A send's future completes, and may fail, on the writer's thread, before or after `@OnError` and `@OnClose` run.
 
 ## 7. In the servlet container
 
 ### 7.1 `WebSocketDeploymentInfo`
 
 `addEndpoint(ClassDescriptor)`, `addEndpoints`, `discover()` / `discover(packages*)` (Reflection's
-`annotatedWith[ServerEndpoint]`), `setMaxMessageSize`, `setCloseTimeout`, `setIdleTimeout`, `install(info)`. `install`
-adds the filter `scala-ee-websocket` mapped to `/*` for requests; filters added before it run before it.
+`annotatedWith[ServerEndpoint]`), `setMaxMessageSize`, `setCloseTimeout`, `setIdleTimeout`, `setAllowedOrigins`,
+`setCloseWithSession`, `setMaxUnsentBytes`, `install(info)`. `install` adds the filter `scala-ee-websocket` mapped to
+`/*` for requests, and a listener for the end of HTTP sessions (7.2); filters added before it run before it.
 `scala-ee-security` maps its filter first on every path for requests (its thread, 2026-12-08), so a handshake has the
 caller in `HandshakeRequest.userPrincipal`; the stack's handshake reads its own session attribute, which security does
 not touch. A request without `Upgrade: websocket`, or on no endpoint's path, goes on along the chain; with no servlet
@@ -232,16 +267,29 @@ mapped, the container's built-in default servlet answers it with 404, so a deplo
 `EndpointSession` is the `Session` and the connection's handler: it binds the callbacks' arguments, calls them through
 Reflection's dispatchers, reports failures and releases the instance.
 
+**The end of the HTTP session** (`SessionConnections`; Jakarta WebSocket 7.2). A connection whose handshake came from a
+signed-in user (`userPrincipal`) within an HTTP session is closed with 1008 "the HTTP session ended" when that session is
+invalidated or expires, so that a logout also ends what the user's open pages still receive. Messages do not keep an
+HTTP session alive, requests do: an application whose users only exchange messages for longer than the session's
+time-out raises that, sends a request now and then, or sets `setCloseWithSession(false)`. A user whom only the
+application's own session attribute names, as the stack's, is not signed in for this; its endpoints close their
+connections themselves.
+
 ## 8. Tests
 
 * **Unit** (MUnit, JVM and Node.js, `websocketTests/test`, `websocketTestsJS/test`): the codec (RFC 6455's examples,
   FIPS 180's SHA-1 vectors, UTF-8 edge cases), the connection on an in-memory transport (fragments, pings, every way of
   closing, every violation and its code, the time-outs, the shutdown hook, a send, a pong and a close frame the client
-  does not take, with reading ending or failing after or before it), the endpoint model (callbacks and their
+  does not take, with reading ending or failing after or before it, and what waits for a client that does not read: the
+  pause, the limit, the close time-out), the endpoint model (callbacks and their
   arguments, WS101 to WS107, discovery) and a connection's life through `EndpointSession`.
-* **Through the container** (`ContainerSuite`, MUnit on the JVM and Node.js, 8 tests): the handshake and its
-  refusals, the configurator's headers, messages both ways, the close and idle time-outs, the server's stop, violations
-  and a client that goes away, on Scala EE Servlet's in-memory engine, with a deployment that has no servlet.
+* **Through the container** (`ContainerSuite`, MUnit on the JVM and Node.js, 11 tests): the handshake and its
+  refusals, another origin's among them, the configurator's headers, messages both ways, the close and idle time-outs,
+  the end of the HTTP session, the server's stop, violations and a client that goes away, on Scala EE Servlet's
+  in-memory engine, with a deployment that has no servlet.
+* **A slow client over sockets** (`SlowClientSuite`, MUnit on the JVM, 2 tests): 125 MiB sent to a client that does not
+  read return at once and end its connection at the limit; a client that pings a closing connection for seconds without
+  reading a pong, while another client's request needs the server's timers.
 * **The write time-out over sockets** (`WriteTimeoutSuite`, MUnit on the JVM and Node.js, 2 tests each): the
   platform's engine with `WriteTimeout` 1 s and a client that shakes hands and then reads nothing (a `java.net.Socket`
   with a small receive buffer; a paused `node:net` socket); the endpoint sends 64 KiB messages from `@OnMessage`, then
@@ -274,8 +322,10 @@ Reflection's dispatchers, reports failures and releases the instance.
 | ADR-W1 | Jakarta's annotated endpoint model, read through Reflection, rather than a Scala trait per endpoint: the stack's two endpoints move by changing imports, and the family's JAX-RS does the same |
 | ADR-W2 | `ServerEndpointConfig` per handshake: Jakarta's shared `getUserProperties` is a race between handshakes, which the stack's configurator runs into |
 | ADR-W3 | A default message limit of 64 KiB: a server bounds what it buffers |
-| ADR-W4 | `sendText` returns `Future[Unit]` instead of a basic and an async remote: one call that blocks where the platform blocks |
+| ADR-W4 | `sendText` returns `Future[Unit]` instead of a basic and an async remote: one call. Until draft 0.4 it blocked where the platform blocks; since draft 0.5 it blocks nowhere (ADR-W7) |
 | ADR-W5 | Our own SHA-1 and UTF-8 validation, the same code on every platform |
+| ADR-W6 | Only the request's own origin may connect unless the deployment names others: what is safe without a word from the application, where Jakarta's `checkOrigin` admits every origin by default and few applications override it |
+| ADR-W7 | An outbox per connection and a writer of its own on the JVM, rather than a write on the sender's thread: what one client does not read is that client's problem. The cost is a virtual thread per burst and a bound on what waits |
 
 | Id | Question | Recommendation |
 |---|---|---|
@@ -289,6 +339,8 @@ Reflection's dispatchers, reports failures and releases the instance.
 | XR-W1 | Servlet | The upgrade seam of 6.3 (A-S5): `ProtocolUpgrade.upgrade` and `exchange`, the 1.1 members of `UpgradedConnection`, `UpgradeIdleTimeoutException`, `ServerOptions.UpgradeIdleTimeout` | **Done**: Servlet `dd95d76` (A-S5), 1.1.0-SNAPSHOT published locally on 2026-12-08, the API as this adapter expected it |
 | XR-W2 | Servlet | `ServerOptions.WriteTimeout` for an upgraded connection on Node.js too, as the response's write already has it: a write that waits for `drain` longer than the time-out fails with `WriteTimeoutException` and the connection is destroyed. Until then only the idle time-out bounded a client that takes nothing there, and it also ends a connection that is only quiet (6.4) | **Done**: Servlet `27e2a3c` (1.1.0-SNAPSHOT published locally, 2026-12-08 18:47 local): pieces of 64 KiB as on the JVM, the waiting writes fail with `WriteTimeoutException`, the reader hears it, the socket is destroyed. `WriteTimeoutSuite` on Node.js checks it here (8) |
 
+| XR-W3 | Servlet | For the security review's WS-1, WS-3 and WS-4: `UpgradedConnection.close` never waits, not for a write of another thread either, and works on no timer thread; `UpgradedConnection.writeBlocks` says whether a write waits for the client; on Node.js nothing more is read from a client whose answers pile up in the socket; `AllowedOrigins` | **Done** in Servlet's draft 0.22, 2026-12-12 |
+
 ## 11. Log
 
 | Date | What |
@@ -297,3 +349,4 @@ Reflection's dispatchers, reports failures and releases the instance.
 | 2026-12-08 | Draft 0.2: on Servlet 1.1's seam (XR-W1 done); the container and CDI suites, the browsers and Autobahn pass on the JVM, in a native image and on Node.js (8). Found on the way: the handshake's header map used `java.util.Locale`, which Scala.js does not link; it lowers ASCII now. Q-W1 decided as recommended (not now); no question is open. The repository is on GitHub (anjunar/scala-ee-websocket, the owner's OK) |
 | 2026-12-08 | Draft 0.3: Servlet's write time-out (A-S2, Servlet `d2a1785`). A failed write is remembered and reported when reading ends, `@OnError` then 1006, once; before, the JVM's race between the stuck writer and the reader could end with 1006 "ended without a close frame" and no `@OnError`. No close time-out after a close frame that failed. 5 unit tests on both platforms, `WriteTimeoutSuite` on the JVM; 104 tests; the browsers and Autobahn again on the JVM and Node.js against Servlet's new snapshot, all pass (8, `docs/evidence/write-timeout.txt`). XR-W2 to Servlet (Node.js) |
 | 2026-12-08 | Draft 0.4: XR-W2 done in Servlet `27e2a3c`; `WriteTimeoutSuite` on Node.js too (a paused `node:net` client), the flood fixture continues on a send's future where it does not complete at once; 106 tests; 6.4 rewritten for both platforms; the browsers and Autobahn again on the JVM and Node.js against Servlet `27e2a3c` (8, `docs/evidence/write-timeout.txt`) |
+| 2026-12-12 | Draft 0.5: the family's security review, on the owner's word ("Bitte alles beheben"). WS-1: `setAllowedOrigins`, the request's own origin by default (6.1). WS-2: a signed-in user's connections end with the HTTP session (7.2). WS-3: the outbox, its limit and the pause of reading (6.3, 6.4). WS-4, found on the way: one client could stop every timer of the JVM's server (6.6; `SlowClientSuite` failed before). `Session.sendText` no longer blocks on the JVM. XR-W3 to Servlet. The browsers and Autobahn again (8, `docs/evidence/security-review.txt`) |

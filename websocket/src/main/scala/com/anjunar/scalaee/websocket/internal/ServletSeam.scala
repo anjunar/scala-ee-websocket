@@ -36,5 +36,8 @@ private[websocket] object ServletSeam:
       })
     def write(bytes: Array[Byte], done: () => Unit, error: Throwable => Unit): Unit = connection.write(bytes, done, error)
     def close(): Unit                                                               = connection.close()
+    def writeBlocks: Boolean                                                        = connection.writeBlocks
+    def pause(): Unit                                                               = connection.pause()
+    def resume(): Unit                                                              = connection.resume()
     def setIdleTimeout(millis: Long): Unit                                          = connection.setIdleTimeout(millis)
     def onShutdown(hook: () => Unit): Unit                                          = connection.onShutdown(hook)

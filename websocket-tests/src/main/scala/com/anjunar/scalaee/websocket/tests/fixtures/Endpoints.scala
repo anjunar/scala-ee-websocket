@@ -53,6 +53,29 @@ class WhoEndpoint:
   def message(text: String, session: Session): Unit =
     session.sendText(session.userProperties.getOrElse("who", "?").toString)
 
+/** An endpoint whose session a test sends to from outside (docs/ARCHITECTURE.md 6.5): what it hears goes to the
+  * companion, which the test reads. Not [[FloodEndpoint]], whose suite runs beside this one's in the same process.
+  */
+@ServerEndpoint("/pushed")
+class PushedEndpoint:
+  @OnOpen
+  def open(session: Session): Unit =
+    PushedEndpoint.session = session
+    PushedEndpoint.record("open")
+
+  @OnClose
+  def closed(reason: CloseReason): Unit = PushedEndpoint.record(s"close ${reason.code.code} ${reason.reasonPhrase}")
+
+  @OnError
+  def failed(error: Throwable): Unit = PushedEndpoint.record(s"error ${error.getMessage}")
+
+object PushedEndpoint:
+  @volatile var session: Session = null
+  private val events              = mutable.ArrayBuffer.empty[String]
+
+  def record(event: String): Unit = events.synchronized { events += event; () }
+  def seen: Seq[String]           = events.synchronized(events.toSeq)
+
 /** The endpoint of the write time-out's test over sockets (docs/ARCHITECTURE.md 8): "flood" sends 64 KiB messages until
   * a send fails, to a client that takes nothing. What it hears goes to the companion, which the test reads.
   */
@@ -83,8 +106,8 @@ object FloodEndpoint:
     session = null
     events.synchronized(events.clear())
 
-  /** Sends until a send fails (at most `budget` messages of 64 KiB), then records how it failed. On the JVM a send's
-    * future is complete when it returns and this loops; on Node.js the next send waits for the last one's future.
+  /** Sends until a send fails (at most `budget` messages of 64 KiB), each after the last one's future, then records how
+    * it failed.
     */
   def flood(session: Session, budget: Int = 4096): Unit =
     val chunk = "x" * (64 * 1024)

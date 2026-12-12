@@ -12,8 +12,8 @@ import com.anjunar.scalaee.websocket.container.WebSocketDeploymentInfo
 
 /** The handshake (RFC 6455 4.2; docs/ARCHITECTURE.md 7.1), as a filter on every path of the deployment: a request that
   * asks for `websocket` on an endpoint's path is answered here, any other goes on along the chain. The checks of RFC
-  * 6455 4.2.1, the configurator, the endpoint's instance, then Scala EE Servlet's upgrade: the 101 goes out when the
-  * request's turn ends, and the connection starts on the connection's execution.
+  * 6455 4.2.1 and of the page's origin (10.2), the configurator, the endpoint's instance, then Scala EE Servlet's
+  * upgrade: the 101 goes out when the request's turn ends, and the connection starts on the connection's execution.
   */
 private[websocket] final class UpgradeFilter(
     endpoints: Seq[EndpointModel],
@@ -67,6 +67,8 @@ private[websocket] final class UpgradeFilter(
       response.sendError(426, "this server speaks WebSocket version 13")
     else if !key.exists(Accept.isValidKey) then
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Sec-WebSocket-Key is not 16 bytes in base64")
+    else if !deployment.allowedOrigins.allows(origin(request), request.getHeader("Host")) then
+      response.sendError(HttpServletResponse.SC_FORBIDDEN, "a page of this origin may not connect here")
     else
       val config = UpgradeFilter.Config(model.template.path, model.descriptor, mutable.HashMap.empty[String, Any])
       val accepted =
@@ -88,8 +90,10 @@ private[websocket] final class UpgradeFilter(
             maxTextMessage = if model.maxMessageSize > 0 then model.maxMessageSize else deployment.maxMessageSize,
             maxBinaryMessage = 0L,
             acceptBinary = false,
-            closeTimeoutMillis = deployment.closeTimeoutMillis
+            closeTimeoutMillis = deployment.closeTimeoutMillis,
+            maxUnsent = deployment.maxUnsentBytes
           )
+          val sameSession = if deployment.closeWithSession then SessionConnections.of(request) else None
           val timers   = ServletSeam.timers(request)
           val reporter = ServletSeam.reporter(request)
           val idle     = deployment.idleTimeoutMillis
@@ -97,13 +101,21 @@ private[websocket] final class UpgradeFilter(
             if idle > 0 then transport.setIdleTimeout(idle)
             val connection = new Connection(transport, timers, settings)
             val session = new EndpointSession(model, handle, config, connection, requestUri, queryString, values,
-              (message, t) => reporter(new RuntimeException(message, t)))
-            connection.start(session)(session.opened())
+              (message, t) => reporter(new RuntimeException(message, t)), () => sameSession.foreach(_.remove(connection)))
+            connection.start(session) {
+              session.opened()
+              sameSession.foreach(_.add(connection))
+            }
           }
         catch
           case NonFatal(t) =>
             handle.release()
             throw t
+
+  /** The `Origin` field; more than one is no origin, which the check refuses. */
+  private def origin(request: HttpServletRequest): Option[String] = request.getHeaders("Origin") match
+    case Seq()  => None
+    case values => Some(values.mkString(" "))
 
 private[websocket] object UpgradeFilter:
   val Name = "scala-ee-websocket"

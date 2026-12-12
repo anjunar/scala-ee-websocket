@@ -26,9 +26,11 @@ trait Session:
     */
   def userProperties: mutable.Map[String, Any]
 
-  /** Sends `text` as one text message. The future completes when the message is handed to the transport and fails
-    * with an `IOException` when the session is not open or the write failed. On the JVM the write blocks the calling
-    * thread until then, so the future is already complete when this returns; on Node.js it completes later.
+  /** Sends `text` as one text message, after everything sent before. It never waits: a client that does not read holds
+    * up nobody but itself. The future completes when the message is handed to the transport, on the JVM on a thread of
+    * the connection's writer, and fails with an `IOException` when the session is not open, the write failed or more
+    * waits for the client than the deployment allows (`setMaxUnsentBytes`), which ends the connection. Whoever sends
+    * much waits for the future before sending more.
     */
   def sendText(text: String): Future[Unit]
 

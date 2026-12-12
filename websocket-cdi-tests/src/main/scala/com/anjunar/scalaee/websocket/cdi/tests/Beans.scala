@@ -4,6 +4,8 @@ import scala.collection.mutable
 
 import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy}
 import com.anjunar.scalaee.cdi.context.ApplicationScoped
+import com.anjunar.scalaee.cdi.inject.{Produces, Singleton}
+import com.anjunar.scalaee.servlet.cdi.ServerStartup
 import com.anjunar.scalaee.websocket.*
 
 /** What happens, in order. The tests run on one execution: no locks. */
@@ -14,6 +16,10 @@ object Log:
     val r = lines.toSeq
     lines.clear()
     r
+
+/** The suite builds its deployments by hand: no server on port 8080, which another program may have. */
+@Singleton class NoServer:
+  @Produces def startup: ServerStartup = ServerStartup.Disabled
 
 trait Greeter:
   def greet(name: String): String

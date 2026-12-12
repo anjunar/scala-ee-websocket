@@ -21,7 +21,8 @@ private[websocket] final class EndpointSession(
     val requestUri: String,
     val queryString: Option[String],
     val pathParameters: Map[String, String],
-    log: (String, Throwable) => Unit
+    log: (String, Throwable) => Unit,
+    ended: () => Unit = () => ()
 ) extends Session
     with ConnectionHandler:
   val id: String                               = EndpointSession.nextId()
@@ -48,6 +49,7 @@ private[websocket] final class EndpointSession(
   def onError(error: Throwable): Unit = reportError(error)
 
   def onClose(reason: CloseReason): Unit =
+    ended()
     try model.onClose.foreach(c => invoke(c, CallValues(this, config, reason = reason)))
     finally
       try handle.release()

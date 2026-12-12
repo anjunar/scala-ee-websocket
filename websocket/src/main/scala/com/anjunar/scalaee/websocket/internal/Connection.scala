@@ -16,10 +16,15 @@ private[websocket] trait Transport:
     * client or this side closed) and `error` (a failed read, the idle time-out).
     */
   def onData(data: Array[Byte] => Unit, end: () => Unit, error: Throwable => Unit): Unit
-  /** Writes `bytes` whole, then `done` or `error`. Writes do not interleave. */
+  /** Writes `bytes` whole, then `done` or `error`. Writes do not interleave. It may wait for the client to read. */
   def write(bytes: Array[Byte], done: () => Unit, error: Throwable => Unit): Unit
-  /** Closes after what was written; reading ends with `end`. */
+  /** Whether a write waits for the client on the calling thread. */
+  def writeBlocks: Boolean
+  /** Closes after what was written; reading ends with `end`. It never waits. */
   def close(): Unit
+  /** Stops delivering what the client sends until `resume`. */
+  def pause(): Unit
+  def resume(): Unit
   /** 0 switches the time-out off. */
   def setIdleTimeout(millis: Long): Unit
   /** Runs once when the server stops while the connection is open. */
@@ -45,24 +50,28 @@ private[websocket] trait ConnectionHandler:
   def onClose(reason: CloseReason): Unit
 
 /** The limits of one connection (6.4). A message longer than its limit fails the connection with 1009; a binary
-  * message where none is accepted fails it with 1003 at its first frame.
+  * message where none is accepted fails it with 1003 at its first frame; more than `maxUnsent` bytes that wait for the
+  * client end it with 1006 ([[Outbox]]).
   */
 private[websocket] final case class ConnectionSettings(
     maxTextMessage: Long,
     maxBinaryMessage: Long,
     acceptBinary: Boolean,
-    closeTimeoutMillis: Long
+    closeTimeoutMillis: Long,
+    maxUnsent: Long = 8L * 1024 * 1024
 )
 
 /** One WebSocket connection after the handshake (RFC 6455 5 to 7; docs/ARCHITECTURE.md 6.3): reads frames, joins
   * fragments into messages, answers pings, runs the closing handshake, fails the connection on a violation. Sending is
-  * safe from any thread: a lock orders the frames and the state, and is never held while the handler runs.
+  * safe from any thread: a lock orders the frames and the state, and is held neither while the handler runs nor while
+  * the transport writes ([[Outbox]]).
   */
 private[websocket] final class Connection(transport: Transport, timers: Timers, settings: ConnectionSettings)
     extends FrameSink:
   import Connection.*
 
-  private val lock = new Object
+  private val lock   = new Object
+  private val outbox = new Outbox(transport, settings.maxUnsent)
   // Guarded by `lock`.
   private var state                       = Open
   private var initiated: CloseReason      = null
@@ -104,15 +113,17 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
 
   private def send(opcode: Int, payload: Array[Byte]): Future[Unit] =
     val promise = Promise[Unit]()
-    lock.synchronized {
-      if state != Open then promise.failure(new IOException("the WebSocket session is not open"))
+    val slow = lock.synchronized {
+      if state != Open then
+        promise.failure(new IOException("the WebSocket session is not open"))
+        false
       else
-        transport.write(
-          FrameWriter.frame(opcode, payload),
-          () => promise.trySuccess(()),
-          t => { promise.tryFailure(t); writeFailed(t) }
-        )
+        !outbox.add(FrameWriter.frame(opcode, payload), control = false, () => promise.trySuccess(()), t => { promise.tryFailure(t); writeFailed(t) })
     }
+    if slow then
+      val t = new SlowClientException(settings.maxUnsent)
+      promise.tryFailure(t)
+      writeFailed(t)
     promise.future
 
   /** Starts the closing handshake (RFC 6455 7.1.2): the close frame, then the client's answer or the time-out. Nothing
@@ -125,15 +136,25 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
         state = CloseSent
         initiated = reason
         write(FrameWriter.frame(Opcode.Close, payload))
-        if state == CloseSent then cancelCloseTimer = timers.schedule(settings.closeTimeoutMillis)(() => transport.close())
+        if state == CloseSent then cancelCloseTimer = forceClose()
+    }
+
+  /** After the close time-out the transport closes, whatever still waits for the client: with 1006 if something does,
+    * the close frame at least.
+    */
+  private def forceClose(): () => Unit =
+    timers.schedule(settings.closeTimeoutMillis) { () =>
+      val t = new IOException("the client took nothing before the close time-out")
+      if outbox.isEmpty then outbox.closeNow(t) else writeFailed(t)
     }
 
   private def write(frame: Array[Byte]): Unit =
-    transport.write(frame, () => (), writeFailed)
+    val _ = outbox.add(frame, control = true, () => (), writeFailed)
 
-  /** A write failed: the client took nothing for Servlet's `ServerOptions.WriteTimeout` (a `WriteTimeoutException`,
-    * on the JVM), or the connection broke. Nothing more is sent, the transport closes, and the end of reading reports
-    * the failure, `@OnError` and then 1006, whether the transport ends reading or fails it first (6.5).
+  /** A write failed: the client took nothing for Servlet's `ServerOptions.WriteTimeout` (a `WriteTimeoutException`),
+    * more waits for it than the limit ([[SlowClientException]]), or the connection broke. Nothing more is sent, the
+    * transport closes, and the end of reading reports the failure, `@OnError` and then 1006, whether the transport ends
+    * reading or fails it first (6.5).
     */
   private def writeFailed(t: Throwable): Unit =
     lock.synchronized {
@@ -143,7 +164,7 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
           state = Closing
           closing = CloseReason(CloseCodes.ClosedAbnormally, phraseOf(t))
     }
-    transport.close()
+    outbox.closeNow(t)
 
   // -- receiving --------------------------------------------------------------------------------------------------------
 
@@ -190,8 +211,13 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
       state = Closing
       closing = reason
     }
-    transport.close()
     finish(reason)
+    closeAfterWriting()
+
+  /** Closes the transport once what waits is written, after the close time-out at the latest. */
+  private def closeAfterWriting(): Unit =
+    val cancel = forceClose()
+    outbox.closeWhenEmpty(cancel)
 
   def frameStart(fin: Boolean, opcode: Int, length: Long): Unit =
     frameOpcode = opcode
@@ -263,8 +289,8 @@ private[websocket] final class Connection(transport: Transport, timers: Timers, 
       closing = r
       r
     }
-    transport.close()
     finish(reason)
+    closeAfterWriting()
 
   // -- the end ----------------------------------------------------------------------------------------------------------
 

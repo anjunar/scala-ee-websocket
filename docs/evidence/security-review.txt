@@ -1,0 +1,29 @@
+The family's security review of 2026-12-12 and this member's fixes (docs/ARCHITECTURE.md 6.1, 6.3, 6.4, 6.6, 7.2)
+Windows 11, Oracle GraalVM 25.0.4.1, Node.js 26.4.0, Scala 3.9.0, sbt 2.1.2, Scala EE Servlet 1.1.0-SNAPSHOT (58d1dd7)
+
+Before
+
+  WS-1  a handshake with Origin: https://evil.example and the session cookie: 101, the endpoint sees the user
+  WS-2  a connection of a signed-in user answers after the HTTP session was invalidated
+  WS-3  JVM: a sender waits in Session.sendText up to the WriteTimeout (30 s) for a client that does not read, and a
+        broadcast in a loop with it; Node.js: the frames gather in memory without a limit
+  WS-4  JVM: a closed connection whose client sends pings and reads nothing: the answer is written on the server's one
+        timer thread, which then waits; until the WriteTimeout no timer of the server runs
+  SV-7  Node.js (Servlet's engine): a refused upgrade, then a reset by the client, ended the process
+
+After
+
+  sbt testFull             websocket-tests 6 suites on the JVM, 5 on Node.js; websocket-cdi-tests on both; all pass
+    ConnectionSuite          a client that does not read: sending does not wait, reading from it stops, and it goes on
+                             when it reads; its pings are answered later, and it is not read meanwhile
+    SlowClientSuite (JVM)    whoever sends to a client that does not read is not held up; too much for it ends its
+                             connection; a closed connection holds no timer up (the last failed before the fix)
+    ContainerSuite           a page of another origin gets 403 before the configurator; named origins; the connections of
+                             a signed-in user end with the HTTP session, 1008
+  run-e2e.ps1 -Engines node,jvm
+    browsers                 Chromium 153.0.8010.12, Firefox 162.0, WebKit 26.6: PASS on both engines
+    Autobahn, 245 cases      242 OK, 3 INFORMATIONAL (7.1.6, 7.13.1, 7.13.2) on both engines, as before the fixes
+  a reset after an upgrade request, CONNECT and a malformed upgrade request, 20 times each, on Node.js's test server:
+                             the next request is answered 200 each time
+
+The native image was not built again for this round: its code is the JVM's, and Servlet's own checks ran in it.

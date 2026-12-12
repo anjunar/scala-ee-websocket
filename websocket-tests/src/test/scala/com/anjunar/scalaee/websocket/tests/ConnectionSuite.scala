@@ -146,6 +146,71 @@ class ConnectionSuite extends munit.FunSuite:
     assertEquals(f.events, Seq(s"error $notTaken", s"close 1006 $notTaken"))
   }
 
+  test("a client that does not read: sending does not wait, reading from it stops, and it goes on when it reads (WS-3)") {
+    val f = new Fixture
+    f.transport.stuck = true
+    val sent = (1 to 5).map(_ => f.connection.sendText("x" * 60000))
+    assert(sent.forall(!_.isCompleted))
+    assert(f.transport.paused, "300,000 bytes wait")
+    assert(f.connection.isOpen)
+    f.transport.clientReads()
+    assert(sent.forall(_.value.exists(_.isSuccess)))
+    assert(!f.transport.paused)
+    assertEquals(f.transport.frames.size, 5)
+  }
+
+  test("more than the limit waits for a client: the send fails, the connection ends with 1006 (WS-3)") {
+    val f = new Fixture(settings.copy(maxUnsent = 1000))
+    f.transport.stuck = true
+    val large = f.connection.sendText("x" * 5000) // alone, whatever its size
+    assert(f.connection.isOpen && !large.isCompleted)
+    val more = f.connection.sendText("y")
+    assert(more.value.exists(_.failed.toOption.exists(_.isInstanceOf[SlowClientException])))
+    assert(f.transport.closed)
+    val phrase = "the client is too slow: more than 1000 bytes wait to be sent to it"
+    assertEquals(f.events, Seq(s"error $phrase", s"close 1006 $phrase"))
+  }
+
+  test("pings of a client that does not read are answered later, and it is not read meanwhile (WS-4)") {
+    val f = new Fixture
+    f.transport.stuck = true
+    var pings = 0
+    while !f.transport.paused && pings < 10000 do
+      f.transport.send(ClientFrames.ping("x" * 125))
+      pings += 1
+    assert(pings > 2000 && pings < 2100, s"$pings pings of 127 bytes wait below 256 KiB")
+    f.transport.clientReads()
+    assert(!f.transport.paused)
+    assertEquals(f.transport.frames.size, pings)
+  }
+
+  test("the server closes while a frame waits: the close time-out ends it, whatever waits (WS-4)") {
+    val f = new Fixture
+    f.transport.stuck = true
+    val waits = f.connection.sendText("never read")
+    f.connection.close(CloseReason(CloseCodes.NormalClosure, "bye"))
+    assert(!f.transport.closed)
+    f.timers.fireAll()
+    assert(f.transport.closed)
+    assert(!waits.isCompleted || waits.value.exists(_.isFailure))
+    val phrase = "the client took nothing before the close time-out"
+    assertEquals(f.events, Seq(s"error $phrase", s"close 1006 $phrase"))
+  }
+
+  test("the client breaks the protocol while a frame waits: the close frame goes out after it, then the transport closes") {
+    val f = new Fixture
+    f.transport.stuck = true
+    val waits = f.connection.sendText("first")
+    f.transport.send(ClientFrames.text("no mask").updated(1, 7.toByte))
+    assertEquals(f.events.last.take(10), "close 1002")
+    // The transport has both frames and is asked to close after them, which is its part (Transport.close).
+    assert(f.transport.closed)
+    f.transport.clientReads()
+    assert(waits.value.exists(_.isSuccess))
+    assertEquals(f.sent.map(_.take(10)), Seq("1 first", "close 1002"))
+    assert(f.timers.pending.isEmpty, "no time-out is left")
+  }
+
   test("the shutdown hook says goodbye with 1001") {
     val f = new Fixture
     f.transport.shutdownHook()

@@ -71,14 +71,20 @@ class WriteTimeoutSuite extends munit.FunSuite:
         client.getOutputStream.flush()
         awaitEvent("close")
         val took = (System.nanoTime() - started) / 1000000L
-        assertEquals(
-          FloodEndpoint.seen,
-          Seq("open", "send failed WriteTimeoutException", s"error $notTaken", s"close 1006 $notTaken")
-        )
+        check()
         assert(took >= 1000 && took < 15000, s"$took ms")
       finally client.close()
     }
   }
+
+  /** The reader and the writer hear the time-out on threads of their own: the send's future may fail before or after
+    * the endpoint's methods run.
+    */
+  private def check(): Unit =
+    awaitEvent("send failed")
+    val seen = FloodEndpoint.seen
+    assertEquals(seen.filter(_.startsWith("send failed")), Seq("send failed WriteTimeoutException"))
+    assertEquals(seen.filterNot(_.startsWith("send failed")), Seq("open", s"error $notTaken", s"close 1006 $notTaken"))
 
   test("another thread sends to a client that takes nothing while the connection reads: the same, once") {
     withServer { port =>
@@ -87,9 +93,7 @@ class WriteTimeoutSuite extends munit.FunSuite:
         awaitEvent("open")
         FloodEndpoint.flood(FloodEndpoint.session)
         awaitEvent("close")
-        val seen = FloodEndpoint.seen
-        assertEquals(seen.filter(_.startsWith("send failed")), Seq("send failed WriteTimeoutException"))
-        assertEquals(seen.filterNot(_.startsWith("send failed")), Seq("open", s"error $notTaken", s"close 1006 $notTaken"))
+        check()
       finally client.close()
     }
   }

@@ -2,11 +2,12 @@ package com.anjunar.scalaee.websocket.container
 
 import scala.collection.mutable
 
+import com.anjunar.scalaee.http.AllowedOrigins
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 import com.anjunar.scalaee.servlet.DispatcherType
 import com.anjunar.scalaee.servlet.container.{DeploymentException, DeploymentInfo, DeploymentProblem, Servlets}
 import com.anjunar.scalaee.websocket.ServerEndpoint
-import com.anjunar.scalaee.websocket.internal.{EndpointModel, PathTemplate, UpgradeFilter}
+import com.anjunar.scalaee.websocket.internal.{EndpointModel, PathTemplate, SessionConnections, UpgradeFilter}
 
 /** The WebSocket endpoints of a servlet deployment (docs/ARCHITECTURE.md 7.1; Undertow's `WebSocketDeploymentInfo`):
   * classes that carry `@ServerEndpoint`, added one by one or found in Scala EE Reflection's registry, and the limits of
@@ -32,6 +33,20 @@ final class WebSocketDeploymentInfo:
     * server's `ServerOptions.UpgradeIdleTimeout` applies.
     */
   var idleTimeoutMillis: Long = 0L
+  /** The origins whose pages may connect: the request's own. Any other page is answered 403, before the configurator
+    * runs. A browser sends the user's cookies with a handshake of any page, and no CORS rule applies to it, so without
+    * this check a page of another origin, a sibling subdomain's for example, would connect as the user. A client that
+    * sends no `Origin` is no browser and may connect.
+    */
+  var allowedOrigins: AllowedOrigins = AllowedOrigins.own
+  /** A connection that a signed-in user opened within an HTTP session is closed with 1008 when that session is
+    * invalidated or expires (Jakarta WebSocket 7.2). Messages do not keep a session alive, requests do.
+    */
+  var closeWithSession: Boolean = true
+  /** The bytes that may wait to be sent to one client, 8 MiB: a client that takes less than it is sent is closed
+    * beyond it. A message larger than that can be sent while nothing else waits.
+    */
+  var maxUnsentBytes: Long = 8L * 1024 * 1024
 
   def addEndpoint(endpointClass: ClassDescriptor[?]): WebSocketDeploymentInfo =
     endpoints += endpointClass
@@ -69,6 +84,22 @@ final class WebSocketDeploymentInfo:
     idleTimeoutMillis = millis
     this
 
+  /** `AllowedOrigins.own.and("https://app.example.org")` also lets these pages connect, `AllowedOrigins.any` every one:
+    * for endpoints that take no account of cookies, and for a configurator that checks the origin itself.
+    */
+  def setAllowedOrigins(origins: AllowedOrigins): WebSocketDeploymentInfo =
+    allowedOrigins = origins
+    this
+
+  def setCloseWithSession(close: Boolean): WebSocketDeploymentInfo =
+    closeWithSession = close
+    this
+
+  def setMaxUnsentBytes(bytes: Long): WebSocketDeploymentInfo =
+    require(bytes > 0, "the limit of unsent bytes must be positive")
+    maxUnsentBytes = bytes
+    this
+
   /** The endpoint classes added so far. */
   def endpointClasses: Seq[ClassDescriptor[?]] = endpoints.toSeq
 
@@ -90,6 +121,7 @@ final class WebSocketDeploymentInfo:
     val all = found ++ clashes
     if all.nonEmpty then throw new DeploymentException(all)
     val filter = new UpgradeFilter(read, this, info)
+    info.addListener(Servlets.listener(new SessionConnections.Listener))
     info.addFilter(Servlets.filter(UpgradeFilter.Name, filter).setAsyncSupported(true))
     info.addFilterUrlMapping(UpgradeFilter.Name, "/*", DispatcherType.Request)
 
