@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/anjunar/scala-ee-websocket/discussions
+    about: Ask how something is done, or talk an idea over before it becomes a proposal.
+  - name: Documentation
+    url: https://docs.anjunar.com/en/guides/websocket
+    about: The guide of Scala EE WebSocket.
+  - name: Vulnerability
+    url: https://github.com/anjunar/scala-ee-websocket/security/policy
+    about: Please report vulnerabilities in private, never as an issue.
