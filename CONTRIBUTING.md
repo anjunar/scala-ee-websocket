@@ -23,8 +23,9 @@ change that departs from a decision says so and changes the document too.
 [Building from source](README.md#building-from-source) in the README names the tools and the commands. The other
 members it builds on come from Maven Central.
 
-There is no continuous integration in this repository yet. Run the README's checks that your change touches, and name
-them in the pull request with the platform you ran them on.
+[GitHub Actions](.github/workflows/ci.yml) runs the checks for every pull request, on Linux. It leaves out the
+end-to-end checks in real browsers and with Autobahn (`websocket-tests/run-e2e.ps1`): run them if your change touches
+the protocol or an engine, and name them in the pull request.
 
 ## Pull requests
 
