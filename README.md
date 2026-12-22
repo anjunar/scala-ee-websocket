@@ -142,7 +142,8 @@ All are built for the JVM and Scala.js.
 
 ## Documentation
 
-The family's documentation is one site, [docs.anjunar.com](https://docs.anjunar.com/en). It describes the 1.1 line.
+The family's documentation is one site, [docs.anjunar.com](https://docs.anjunar.com/en). It describes the 1.1 line and
+[marks what comes with 1.2](https://github.com/anjunar/scala-ee-docs/blob/master/content/en/start/next.md).
 
 * [WebSocket guide](https://docs.anjunar.com/en/guides/websocket): an endpoint, the handshake, the deployment and its
   limits, testing, recipes.
