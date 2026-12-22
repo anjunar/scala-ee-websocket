@@ -11,6 +11,8 @@ them.
 
 **Documentation: [docs.anjunar.com/en/guides/websocket](https://docs.anjunar.com/en/guides/websocket)**
 
+The family's entry on GitHub, with a link to every library: [anjunar/scala-ee](https://github.com/anjunar/scala-ee)
+
 ## Adding it to a build
 
 ```scala
