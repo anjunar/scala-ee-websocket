@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (not released)
+
+* **Live models**, new (`docs/ARCHITECTURE.md` 12): a model of properties that the server holds and that pages follow,
+  whose properties drive theirs. `scala-ee-websocket-live` has the contract, a trait for both sides (`@Live`,
+  `LiveContract`), and the client for browsers, Node.js and the JVM (`LiveClient`), which connects again by itself;
+  `scala-ee-websocket-live-server` has `LiveSource`, `LiveSources` and `LiveEndpoint`. Only what differs is sent, once for
+  each `update`; a client that is slow gets fewer steps. A model that the contract does not have does not compile.
+* `reflectionCheck` reads the class files of the published JARs for reflection at run time.
+
 ## 1.1.0 (2026-12-13)
 
 The first version, for the family's 1.1 (items A-W1 to A-W3 of the Anjunar stack plan).

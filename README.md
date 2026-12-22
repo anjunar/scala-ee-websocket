@@ -68,7 +68,53 @@ A client of `ws://127.0.0.1:8080/rooms/kitchen` receives `welcome to kitchen`, a
 A `ServerEndpointConfig.Configurator` sees each handshake, its headers, its HTTP session and its caller, before the
 connection opens. With Scala EE Servlet's CDI integration, endpoints and configurators are CDI beans.
 
-Left out, because the application it is built for does not use it: a client, binary messages in the API,
+## Live models
+
+New in 1.2: a model of properties that the server holds and that pages follow. A property that changes on the server
+changes in every page that shows it, and whatever is bound to it with it.
+
+```scala
+// shared by the server and the pages
+final class Board:
+  val title = Property("")
+  val cards = ListProperty[Card]()
+
+@Live
+trait Boards:
+  def board(id: UUID): LiveModel[Board]
+
+object Boards extends LiveContract[Boards]
+```
+
+```scala
+// the server: a source for each board that somebody looks at
+val boards = new LiveSources[UUID, Board](id => LiveSource(load(id), mapper))
+
+@ServerEndpoint("/live")
+class BoardsEndpoint extends LiveEndpoint(Boards, mapper):
+  def models(session: Session): Boards = new Boards:
+    def board(id: UUID): LiveModel[Board] = boards(id)
+
+boards.update(id)(_.title.set("Today"))
+```
+
+```scala
+// a page, or any other program: the same client runs in browsers, on Node.js and on the JVM
+val live      = new LiveClient[Boards]("/live", mapper)
+val following = live.follow(_.board(id), board)     // board.title follows the server's from now on
+following.close()                                   // when the page is left
+```
+
+`_.board(id)` is checked by the compiler: a board that the contract does not have, or an id of another type, does not
+compile. What goes over the wire is the difference, as JSON. The client connects again by itself, and then has every
+change it missed. A page that wants a change calls the application's API: the models go one way.
+
+`mapper` is a `JsonMapper` of [Scala EE JSON Mapper](https://github.com/anjunar/scala-ee-json-mapper). Architecture,
+section 12, has the rest: who may follow what, slow clients, the messages.
+
+## What is left out
+
+Because the application it is built for does not use it: a client for messages of one's own, binary messages in the API,
 subprotocols and extensions, encoders and decoders, partial messages, programmatic endpoints. The architecture's
 section 1 says what happens instead.
 
@@ -78,8 +124,10 @@ section 1 says what happens instead.
 |---|---|
 | `scala-ee-websocket-api` | the annotations, `Session`, `CloseReason`, the handshake hook |
 | `scala-ee-websocket` | the protocol and the deployment on Scala EE Servlet |
+| `scala-ee-websocket-live` | live models: the contract both sides share, and the client |
+| `scala-ee-websocket-live-server` | live models: the sources and their endpoint |
 
-Both are built for the JVM and Scala.js.
+All are built for the JVM and Scala.js.
 
 ## Documentation
 
@@ -96,16 +144,17 @@ In this repository:
 | Document | For |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | the design, the protocol's rules and limits, what is left out and why |
-| [`docs/evidence/`](docs/evidence) | the browser check (Chromium, Firefox, WebKit) and Autobahn's fuzzing client on the JVM, in a native image and on Node.js |
+| [`docs/evidence/`](docs/evidence) | the browser check (Chromium, Firefox, WebKit) and Autobahn's fuzzing client on the JVM, in a native image and on Node.js; the live models in Chrome |
 | [Changelog](CHANGELOG.md), [release](docs/release.md) | what each release brings; the owner's steps to publish |
 
 ## Building from source
 
 sbt 2.1, Scala 3.9.0, JDK 25, Node.js 26 for Scala.js. Scala EE Servlet,
-Reflection and CDI come from Maven Central.
+Reflection, CDI and JSON Mapper come from Maven Central.
 
 ```text
 sbt websocketTests/test websocketTestsJS/test         # unit tests and the container's, on the JVM and Node.js
+sbt websocketLiveTests/test websocketLiveTestsJS/test # the live models
 sbt websocketCdiTests/test websocketCdiTestsJS/test   # endpoints as CDI beans
 sbt reflectionCheck                                   # no published class file uses reflection at run time
 sbt apiCheck                                          # MiMa and TASTy-MiMa

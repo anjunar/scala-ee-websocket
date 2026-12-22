@@ -8,4 +8,7 @@
 # Scala visibility, and the private-package lines for TASTy-MiMa.
 private-package com.anjunar.scalaee.websocket
 private-package com.anjunar.scalaee.websocket.container
+private-package com.anjunar.scalaee.websocket.live
 exclude com\.anjunar\.scalaee\.websocket\.internal\..*
+# The live models' macros, difference and platforms (12).
+exclude com\.anjunar\.scalaee\.websocket\.live\.internal\..*

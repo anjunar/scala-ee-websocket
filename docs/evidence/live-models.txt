@@ -1,0 +1,30 @@
+Draft 0.7, 2026-12-22: the live models (docs/ARCHITECTURE.md 12). Linux container, 4 cores, JDK 25, Node.js 26.8,
+Chrome 153, Scala.js 1.23.0.
+
+sbt websocketLiveTests/test websocketLiveTestsJS/test: 19 tests, all passed on the JVM and on Node.js. Linked to
+WebAssembly (an ES module with JSPI, set for the run only): all 19 passed on Node.js. The one over sockets, with a
+server that stops and comes back, takes 3.1 s on the JVM, 3.4 s on Node.js, 3.5 s as WebAssembly.
+
+sbt websocketTests/test websocketTestsJS/test websocketCdiTests/test websocketCdiTestsJS/test: all passed, as before.
+sbt reflectionCheck: PASS, eight JARs. sbt apiCheck with SCALA_EE_API_BASELINE=1.1.0: PASS, 0 problems.
+
+A program with server and client in one, on GraalVM 25.0.1 as a native image without reachability metadata
+(--exact-reachability-metadata): two models, a thousand changes of a number, a list and a map; the client has them all.
+
+In Chrome: the family's template (sbt new, SQLite, pages rendered by the server) with its task list as a live model, a
+LiveSource[Board] that the REST resource changes after the commit, and the number of pages that are open. Two windows:
+
+  added in one, seen in the other after                     40, 21, 24 ms
+  ticked in one (the row moves), seen in the other after    48 ms
+  unticked in the other, seen in the first after            25 ms
+  removed by a third client by REST, gone after             5 ms
+  a row that does not move keeps its element
+  to another page and back: followed again on the same connection
+  the server stopped, a second later started again: live again 6.6 s after the stop, with what changed since
+  one window closed: the other shows one page less
+  through the proxy of `sbt dev`: the same, also after a change of the server's code
+
+The page's program (minified, Brotli): 436.5 kB, with the client and its contract.
+
+Not run: Firefox, Safari, Windows, a proxy other than sbt dev's, the browsers' and Autobahn's checks of section 8 (the
+protocol did not change).

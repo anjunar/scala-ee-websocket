@@ -10,10 +10,16 @@
 //                    client talks to, the browser check's server (8). Not published.
 //   websocket-cdi-tests  endpoints and configurators as CDI beans, through Scala EE Servlet's CDI integration (5.5).
 //                    Not published.
+//   websocket-live   scala-ee-websocket-live (12): models on the server that clients follow: the contract both sides
+//                    share, the difference of two states, the client. JVM and Scala.js (browsers, Node.js).
+//   websocket-live-server  scala-ee-websocket-live-server (12): the models' sources and their endpoint. JVM and
+//                    Scala.js (Node.js).
+//   websocket-live-tests  the tests of the two (MUnit, JVM and Node.js). Not published.
 //   api-check        the API check's tool and its fixtures (project/ApiCheck.scala). Not published.
 //
 // Checks
 //   websocketTests/test, websocketTestsJS/test   the unit tests (8)
+//   websocketLiveTests/test, websocketLiveTestsJS/test   the live models' (8)
 //   apiCheck           MiMa and TASTy-MiMa on the published modules (project/ApiCheck.scala, api-check/exclusions.txt);
 //                      SCALA_EE_API_BASELINE names the published release to compare with (none before 1.1)
 //   reflectionCheck    scans the published JARs for reflection at run time (project/ReflectionScan.scala)
@@ -68,6 +74,9 @@ lazy val apiBaselineSettings = Seq(
   mimaPreviousArtifacts := ApiCheck.releaseFor(scalaVersion.value).map(v => organization.value %% moduleName.value % v).toSet
 )
 
+// A module that is new in 1.2 has no release to compare with.
+lazy val newModuleSettings = Seq(mimaPreviousArtifacts := Set.empty[ModuleID])
+
 /** Node.js on the JavaScript backend: CommonJS, so that Scala EE Servlet's `@JSImport("node:http")` links. */
 lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.CommonJSModule)))
 
@@ -76,6 +85,8 @@ lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.C
 lazy val servletV = "1.1.0"
 lazy val cdiV     = "1.1.0"
 lazy val munitV   = "1.2.0"
+// The mapper of the live models (12); it brings Scala EE Property.
+lazy val jsonMapperV = "1.1.0"
 
 /** The endpoint API (5). Its annotation classes carry `@reflect`, so that Reflection describes them and the endpoint
   * classes that carry them (`Annotated` scope).
@@ -104,6 +115,51 @@ lazy val websocket = projectMatrix
     libraryDependencies += "com.anjunar" %% "scala-ee-servlet" % servletV
   )
   .jvmPlatform(scalaVersions = Seq(scalaV), settings = apiBaselineSettings)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
+
+/** Live models (12), what the server and its clients share and the client: the contract, the difference of two states, the
+  * client in a browser, on Node.js and on the JVM. It needs nothing of Scala EE Servlet's.
+  */
+lazy val websocketLive = projectMatrix
+  .in(file("websocket-live"))
+  .withId("websocketLive")
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name                := "scala-ee-websocket-live",
+    reflectionScope     := ReflectionScope.Annotated,
+    libraryDependencies += "com.anjunar" %% "scala-ee-json-mapper" % jsonMapperV
+  )
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = newModuleSettings)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
+
+/** Live models (12), the server's side: the sources and the endpoint. */
+lazy val websocketLiveServer = projectMatrix
+  .in(file("websocket-live-server"))
+  .withId("websocketLiveServer")
+  .dependsOn(websocketLive, websocket)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name            := "scala-ee-websocket-live-server",
+    reflectionScope := ReflectionScope.Annotated
+  )
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = newModuleSettings)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
+
+/** The tests of the live models: the contract, the difference, a client and an endpoint on a socket in memory, and over
+  * the platform's sockets. Not published.
+  */
+lazy val websocketLiveTests = projectMatrix
+  .in(file("websocket-live-tests"))
+  .withId("websocketLiveTests")
+  .dependsOn(websocketLiveServer)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name                := "scala-ee-websocket-live-tests",
+    notPublished,
+    reflectionScope     := ReflectionScope.Annotated,
+    libraryDependencies += "org.scalameta" %% "munit" % munitV % Test
+  )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
   .jsPlatform(scalaVersions = Seq(scalaV), settings = nodeLinking)
 
 /** The unit tests and the test servers (8). Its endpoints carry the API's annotations, so it enables Reflection's
@@ -188,15 +244,17 @@ lazy val apiCheckTool = project
 lazy val apiFixtureV1 = project.in(file("api-check/fixtures/v1")).settings(name := "api-fixture-v1", notPublished)
 lazy val apiFixtureV2 = project.in(file("api-check/fixtures/v2")).settings(name := "api-fixture-v2", notPublished)
 
-// The published artifacts (docs/release.md): the API and the implementation, for the JVM and Scala.js.
-lazy val publishedProjects = Seq("websocketApi", "websocketApiJS", "websocket", "websocketJS")
+// The published artifacts (docs/release.md): the API, the implementation and the live models, for the JVM and Scala.js.
+lazy val publishedProjects = Seq("websocketApi", "websocketApiJS", "websocket", "websocketJS",
+  "websocketLive", "websocketLiveJS", "websocketLiveServer", "websocketLiveServerJS")
 
 // No run-time reflection: the published JARs, scanned (project/ReflectionScan.scala).
 lazy val reflectionCheck = taskKey[Unit]("Reads the class files of the published JARs, both rows, and fails where one uses reflection at run time.")
 
 lazy val root = project
   .in(file("."))
-  .aggregate((websocketApi.projectRefs ++ websocket.projectRefs ++ websocketTests.projectRefs ++ websocketCdiTests.projectRefs)*)
+  .aggregate((websocketApi.projectRefs ++ websocket.projectRefs ++ websocketTests.projectRefs ++ websocketCdiTests.projectRefs ++
+    websocketLive.projectRefs ++ websocketLiveServer.projectRefs ++ websocketLiveTests.projectRefs)*)
   .settings(
     name := "scala-ee-websocket-root",
     notPublished,
@@ -225,7 +283,11 @@ lazy val root = project
         ("websocket-api", (websocketApi.jvm(scalaV) / Compile / compile).value, (websocketApi.jvm(scalaV) / Compile / classDirectory).value,
           files((websocketApi.jvm(scalaV) / Compile / dependencyClasspath).value), (websocketApi.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq),
         ("websocket", (websocket.jvm(scalaV) / Compile / compile).value, (websocket.jvm(scalaV) / Compile / classDirectory).value,
-          files((websocket.jvm(scalaV) / Compile / dependencyClasspath).value), (websocket.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq)
+          files((websocket.jvm(scalaV) / Compile / dependencyClasspath).value), (websocket.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq),
+        ("websocket-live", (websocketLive.jvm(scalaV) / Compile / compile).value, (websocketLive.jvm(scalaV) / Compile / classDirectory).value,
+          files((websocketLive.jvm(scalaV) / Compile / dependencyClasspath).value), (websocketLive.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq),
+        ("websocket-live-server", (websocketLiveServer.jvm(scalaV) / Compile / compile).value, (websocketLiveServer.jvm(scalaV) / Compile / classDirectory).value,
+          files((websocketLiveServer.jvm(scalaV) / Compile / dependencyClasspath).value), (websocketLiveServer.jvm(scalaV) / mimaPreviousClassfiles).value.values.toSeq)
       )
       val same     = modules.map { case (n, _, dir, cp, _) => ApiCheck.compare(tool, s"$n-itself", dir, dir, cp, notApi, out, log) }
       // A released JAR without what Reflection's plug-in generates (ApiCheck.withoutGenerated).

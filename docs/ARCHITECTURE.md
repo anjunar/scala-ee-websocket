@@ -1,6 +1,6 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.6, 2026-12-22. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.7, 2026-12-22. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
 
@@ -13,8 +13,8 @@ a send the client does not take ends the connection with `@OnError` and 1006, on
 thread notices first (6.4, 6.5). Draft 0.5 fixes what the family's security review of 2026-12-12 found
 (`IdeaProjects/SCALA-EE-SECURITY-REVIEW.md`, WS-1 to WS-4): a page of another origin may not connect (6.1), a signed-in
 user's connections end with the HTTP session (7.2), and a client that does not read holds up neither whoever sends to
-it nor the server's timers (6.4, 6.6). Nothing is published; the first release is the family's 1.1, after Servlet 1.1
-(`docs/release.md`).
+it nor the server's timers (6.4, 6.6). 1.1.0 was released on 2026-12-13 (`docs/release.md`). Draft 0.7 adds the live
+models for 1.2 (section 12): a property on the server drives the property in the browser.
 
 ## 1. Purpose and scope
 
@@ -30,7 +30,7 @@ beans. Left out on purpose, each an addition later if an application needs it:
 
 | Left out | Why / what happens instead |
 |---|---|
-| A client (`ContainerProvider`, `@ClientEndpoint`) | The stack's browser code uses the browser's `WebSocket` |
+| A client (`ContainerProvider`, `@ClientEndpoint`) | The stack's browser code uses the browser's `WebSocket`; the live models bring a client of their own (12.4) |
 | Binary messages in the API, `sendBinary` | The protocol reads them (6.2); an endpoint answers one with 1003, as Jakarta does without a binary handler |
 | Subprotocols, extensions (permessage-deflate) | Not negotiated: the 101 names none, so the client sends plain frames |
 | Encoders and decoders, partial messages, `@OnMessage` results | The stack sends JSON strings it encodes itself |
@@ -69,7 +69,10 @@ Node.js. The licence is MIT. Nothing is pushed or published without the owner.
 |---|---|---|---|
 | `websocket-api/` | `scala-ee-websocket-api` | `scala-ee-servlet-api` (for `HttpSession`, `UserPrincipal`), Reflection | JVM, Scala.js |
 | `websocket/` | `scala-ee-websocket` | the API, `scala-ee-servlet` (the container, the HTTP core's seam) | JVM, Scala.js (Node.js) |
-| `websocket-tests/` | not published | the above, MUnit | JVM, Node.js |
+| `websocket-live/` | `scala-ee-websocket-live` | JSON Mapper, which brings Property, and Reflection; nothing of Servlet's (12) | JVM, Scala.js (browsers, Node.js) |
+| `websocket-live-server/` | `scala-ee-websocket-live-server` | `websocket/`, `websocket-live/` | JVM, Scala.js (Node.js) |
+| `websocket-tests/` | not published | the API and the implementation, MUnit | JVM, Node.js |
+| `websocket-live-tests/` | not published | the live models, MUnit | JVM, Node.js |
 | `websocket-cdi-tests/` | not published | the above, `scala-ee-servlet-cdi`, Scala EE CDI's plug-in | JVM, Node.js |
 
 Versions: Scala 3.9.0, sbt 2.1.2, Scala.js 1.23.0, Reflection 1.1.0, Servlet 1.1.0 (its seam of 6.3, A-S5). The first release is the family's
@@ -314,6 +317,19 @@ connections themselves.
   (how long a large message and a close take) and 7.13.1 and 7.13.2 (close codes 5000 and 65535, answered with 1002).
   For comparison, wstest's own echo server: 236 OK, 6 NON-STRICT, 3 INFORMATIONAL.
 
+**Live models** (`websocket-live-tests`, `websocketLiveTests/test` and `websocketLiveTestsJS/test`, 19 tests; on the JVM
+and Node.js, and linked to WebAssembly):
+
+* `ContractSuite`: what does not compile, of a contract and of a call (12.1), and the difference of two states (12.3), by
+  example and from 20,000 random states to others.
+* `LiveSuite`: a client and an endpoint, message by message, on a socket in memory with a clock of the test's own: the
+  first state, changes of every kind of member, arguments, refusals, a model that comes later, closing, the way back
+  after a loss, a connection that is gone without a word, a client that is slow, listeners and changes that throw.
+* `SocketSuite`: the platform's server and its client, the JDK's and Node.js' `WebSocket`: two clients, a thousand
+  changes, a change of 4 MB, a server that stops and comes back.
+* In Chrome 153, by hand (`docs/evidence/live-models.txt`): the family's template with the tasks as a live model, in two
+  windows.
+
 `reflectionCheck`, in the CI too, reads the class files of the published JARs, for the JVM and for Scala.js, what
 Reflection generates included: no `java.lang.reflect`, no class loaded, created or found by its name, no method handle,
 no structural type (`project/ReflectionScan.scala`).
@@ -329,6 +345,10 @@ no structural type (`project/ReflectionScan.scala`).
 | ADR-W5 | Our own SHA-1 and UTF-8 validation, the same code on every platform |
 | ADR-W6 | Only the request's own origin may connect unless the deployment names others: what is safe without a word from the application, where Jakarta's `checkOrigin` admits every origin by default and few applications override it |
 | ADR-W7 | An outbox per connection and a writer of its own on the JVM, rather than a write on the sender's thread: what one client does not read is that client's problem. The cost is a virtual thread per burst and a bound on what waits |
+| ADR-W8 | Live models are one trait for both sides, as the REST contracts and the pages are, rather than names of topics: a model that is not there does not compile. One name per method: the message names it |
+| ADR-W9 | One way: the server's model drives the client's, and a client asks for a change through the application's REST API, with its validation, its rights and its answer. Two copies that both change would need rules for conflicts, and a second way in beside the API |
+| ADR-W10 | What differs is found by comparing the model's document with the one before, rather than by listening to its properties: any type the mapper writes can be a model, a view and a computed value count as the client sees them, and a change that takes itself back sends nothing. The cost is writing the document once per `update`, however many follow |
+| ADR-W11 | After a loss the server sends the whole state, rather than what was missed: it keeps nothing for clients that are away, and the client writes only what differs |
 
 | Id | Question | Recommendation |
 |---|---|---|
@@ -354,3 +374,147 @@ no structural type (`project/ReflectionScan.scala`).
 | 2026-12-08 | Draft 0.4: XR-W2 done in Servlet `27e2a3c`; `WriteTimeoutSuite` on Node.js too (a paused `node:net` client), the flood fixture continues on a send's future where it does not complete at once; 106 tests; 6.4 rewritten for both platforms; the browsers and Autobahn again on the JVM and Node.js against Servlet `27e2a3c` (8, `docs/evidence/write-timeout.txt`) |
 | 2026-12-12 | Draft 0.5: the family's security review, on the owner's word ("Bitte alles beheben"). WS-1: `setAllowedOrigins`, the request's own origin by default (6.1). WS-2: a signed-in user's connections end with the HTTP session (7.2). WS-3: the outbox, its limit and the pause of reading (6.3, 6.4). WS-4, found on the way: one client could stop every timer of the JVM's server (6.6; `SlowClientSuite` failed before). `Session.sendText` no longer blocks on the JVM. XR-W3 to Servlet. The browsers and Autobahn again (8, `docs/evidence/security-review.txt`) |
 | 2026-12-22 | Draft 0.6: `reflectionCheck`, in the CI too: the published class files, both rows, are read for reflection at run time (8). From the owner's roadmap of that day, phase 1, package 5 |
+| 2026-12-22 | Draft 0.7: live models (12), two new modules, 19 tests on the JVM and Node.js. From the owner's roadmap, phase 3, package 2 ("eine `Property` auf dem Server führt die `Property` im Browser nach"). ADR-W8 to ADR-W11. Nothing changed in the modules of 1.1 |
+
+## 12. Live models (`com.anjunar.scalaee.websocket.live`)
+
+A page shows a model of properties. A **live model** is held by the server, and every page that follows it has its own
+copy, whose properties are set as the server's are: whatever the page binds to them, an input, a list, a computed
+heading, follows without a line of code for messages.
+
+```scala
+// for both sides
+final class Board:
+  val title = Property("")
+  val cards = ListProperty[Card]()
+
+@Live
+trait Boards:
+  def board(id: UUID): LiveModel[Board]
+
+object Boards extends LiveContract[Boards]
+
+// on the server
+val boards = new LiveSources[UUID, Board](id => LiveSource(load(id), mapper))
+
+@ServerEndpoint("/live")
+class BoardsEndpoint extends LiveEndpoint(Boards, mapper):
+  def models(session: Session): Boards = new Boards:
+    def board(id: UUID): LiveModel[Board] = boards(id)
+
+boards.update(id)(_.title.set("Today"))          // from any thread
+
+// in a page
+val live      = new LiveClient[Boards]("/live", mapper)
+val following = live.follow(_.board(id), board)  // board.title is "Today" in a moment
+```
+
+It goes one way (ADR-W9): a page that wants a change calls the application's REST API, and the answer to everybody,
+itself included, is the model that changes.
+
+### 12.1 The contract
+
+A trait with `@Live`, whose abstract methods answer `LiveModel[T]`, with one plain list of parameters or none. Its
+companion extends `LiveContract`, whose macro reads the methods while the application compiles and writes a table: the
+name of each method, the types of its parameters and of its model (`TypeToken`), and a function that calls it. A contract
+that is a class, lacks `@Live`, has two methods of one name, or one with given, by-name or repeated parameters, with type
+parameters or with another result does not compile, and the message says which. The table is written beside the contract,
+so that an incremental build writes it again when the contract changes.
+
+`@Live` carries `@reflect`: under `reflectionScope := Annotated` the contract is a root, and Reflection describes the
+types its methods name, which the mapper needs on both sides.
+
+`follow(_.board(id), …)` is a call of a method of the trait that is not run: a macro takes it apart into the method's name
+and its arguments with their types (`LiveCall`). Whatever else stands there does not compile. An argument may be of any
+type the mapper writes. An argument that is left to its default does not compile either: the default is the server's.
+
+### 12.2 The sources
+
+`LiveSource(model, mapper)` holds a model, `LiveSource(model, view, mapper)` shows a part of it: what goes out is the
+document that `mapper` writes. The model belongs to the source: `update` and `read` hand it out, one call after the
+other, on any thread. When a call of `update` ends, the document is written, compared with the one before, and what
+differs goes to everybody who follows, once, whether the call changed one member or fifty. An `update` that throws half
+way sends what it changed until then: the model is what the clients show. An `update` of one source inside an `update` of
+another holds both, so two sources that do that to each other can wait for each other for ever.
+
+Everybody who follows a source sees the same, whatever the mapper's `AccessControl` would allow the one or the other: the
+document is written for all, outside every request. So the mapper is not the request's, and what only some may see is
+another source, with another view, which the contract's implementation answers to them.
+
+**A client that is slow.** Each follower has at most one message under way (`Session.sendText`'s future, 5.3). Changes
+that come meanwhile are not queued: when the message is through, what differs between the state it told and the state now
+goes as one. So a client on a slow line sees fewer steps and is never far behind, and what waits for it is one message for each model
+it follows, however often they change.
+
+`LiveSources(make)` holds sources by a key, each while somebody follows it: `make` runs for the first who comes, on the
+connection's execution, and the source is dropped after the last who leaves. `update(key)` does nothing where nobody
+looks. `close` of either tells the clients that nothing more comes: a board that was deleted.
+
+### 12.3 The endpoint and its messages
+
+`LiveEndpoint(contract, mapper)` is an endpoint of section 5 like any other, to which the application adds
+`@ServerEndpoint`, and `models(session)`, the contract as that caller may use it: asked for once per connection, with the
+first model. A method that throws a `LiveRefusedException` tells the client why; of any other exception, which goes to
+`report`, the client learns only that it failed. A model that is found by a `Future` is `LiveModel.later(future)`, for
+Node.js and for whoever does not want to wait. `left()` runs once when the connection is over. A connection may follow
+`maxFollowed` models at once, 100 unless overridden; its messages have the deployment's `maxMessageSize`. The handshake,
+its origins, and the end of a signed-in user's connection with the HTTP session (6.1, 7.2) are the container's.
+
+All messages are JSON objects. `n` is the client's number for a model.
+
+| From the client | |
+|---|---|
+| `{"open":1,"model":"board","with":["…"]}` | Follow a model, with the arguments as the mapper writes them |
+| `{"close":1}` | No longer |
+| `{"ping":true}` | Is somebody there? (12.4) |
+
+| From the server | |
+|---|---|
+| `{"n":1,"is":{…}}` | The whole state: the answer to `open` |
+| `{"n":1,"now":…}` | What differs from the state told last |
+| `{"n":1,"ended":true}` | The source is closed |
+| `{"n":1,"refused":"sign in first"}`, `{"n":1,"refused":true}` | Not to be followed; `true` where the reason is the server's own |
+| `{"pong":true}` | |
+
+What differs, `δ`, of an object is an object of its members' differences, and of anything else an array:
+
+| `δ` | |
+|---|---|
+| `{"votes":δ, …}` | These members differ, the others are as before |
+| `["=",value]` | It is `value` now |
+| `["-"]` | The member is gone (a map's key) |
+| `["~",[2,δ],…]` | A list of the same length: these elements differ |
+| `["#",at,gone,[…]]` | A list: from `at`, `gone` elements are gone, and these are there instead |
+
+For a list the common beginning and the common end are left out, so a card that is added or removed costs that card, and
+one that moves costs the stretch it moved over. Anything else the client sends ends the connection with 1002.
+
+### 12.4 The client
+
+`LiveClient[C](url, mapper)` runs in a browser, on Node.js (their `WebSocket`) and on the JVM (the JDK's). A path as `url`
+is taken from the page's address. All models of a client share one connection, which is made when the first is followed,
+ended five seconds after the last is closed, so that the next page finds it, and made again whenever it is lost.
+
+`follow(_.board(id), model)` writes into `model`, the page's own. Until the first state comes `model` stays as it is, so a
+page that the server rendered, or that read the model by REST, follows it from there. The mapper merges the states into
+it, in one batch each: only members that differ are written, objects and list elements that carry an identity
+(`@JsonId`) stay the same objects, and rows that a page shows for them stay.
+
+* **What the page changes itself** stays until the server's member changes: a difference only writes the members of the
+  root that it names. A model that a form edits is better not the followed one, or a view without what is edited.
+* A key of a map that is written as members of its object (`@JsonInline`) is not removed: the mapper does not know it any
+  more. A `MapProperty` as a member of its own has no such limit.
+* **On which thread.** In a browser there is one. On the JVM the models are written on a virtual thread of the client's,
+  one change after the other; `LiveEngine.on(executor)` names another, such as JavaFX's `Platform.runLater`.
+
+`Following` has the model, `state` (a property to show: `Connecting`, `Live`, `Lost`, `Ended`, `Failed(cause)`), `ready` (a
+`Future` of the first state) and `close()`.
+
+**A connection that is lost** is made again after a second, then after twice as long, up to 30 seconds, each time up to a
+quarter earlier, so that a server which starts again does not meet all its clients at once. The models stay and are `Lost`
+until the server has sent each state anew (ADR-W11). A server that stops says 1001 and is come back to; 1008, which the end
+of the HTTP session and an endpoint's own refusal say, is for good: all models are `Failed`. A computer that slept or
+changed its network is not told that its connection is gone: after 20 seconds without a message the client sends a `ping`,
+and gives the connection up when nothing comes for another 20.
+
+A page that is rendered on the server does not follow there: `follow` belongs after the hydration.

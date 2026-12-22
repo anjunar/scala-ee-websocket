@@ -71,6 +71,10 @@ jobs:
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: sbt --server -batch "websocketTests/testFull; websocketTestsJS/testFull"
 
+      - name: Live models, JVM and Node.js
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: sbt --server -batch "websocketLiveTests/testFull; websocketLiveTestsJS/testFull"
+
       - name: Endpoints as CDI beans, JVM and Node.js
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: sbt --server -batch "websocketCdiTests/testFull; websocketCdiTestsJS/testFull"
