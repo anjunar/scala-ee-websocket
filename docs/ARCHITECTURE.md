@@ -1,6 +1,6 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.7, 2026-12-22. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.8, 2026-12-22. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
 
@@ -349,6 +349,7 @@ no structural type (`project/ReflectionScan.scala`).
 | ADR-W9 | One way: the server's model drives the client's, and a client asks for a change through the application's REST API, with its validation, its rights and its answer. Two copies that both change would need rules for conflicts, and a second way in beside the API |
 | ADR-W10 | What differs is found by comparing the model's document with the one before, rather than by listening to its properties: any type the mapper writes can be a model, a view and a computed value count as the client sees them, and a change that takes itself back sends nothing. The cost is writing the document once per `update`, however many follow |
 | ADR-W11 | After a loss the server sends the whole state, rather than what was missed: it keeps nothing for clients that are away, and the client writes only what differs |
+| ADR-W12 | A source can be fed by whatever is `AutoCloseable`, while somebody follows it (12.2). No dependency on the ORM, and none of the ORM on this project: a line in the application joins the two |
 
 | Id | Question | Recommendation |
 |---|---|---|
@@ -375,6 +376,7 @@ no structural type (`project/ReflectionScan.scala`).
 | 2026-12-12 | Draft 0.5: the family's security review, on the owner's word ("Bitte alles beheben"). WS-1: `setAllowedOrigins`, the request's own origin by default (6.1). WS-2: a signed-in user's connections end with the HTTP session (7.2). WS-3: the outbox, its limit and the pause of reading (6.3, 6.4). WS-4, found on the way: one client could stop every timer of the JVM's server (6.6; `SlowClientSuite` failed before). `Session.sendText` no longer blocks on the JVM. XR-W3 to Servlet. The browsers and Autobahn again (8, `docs/evidence/security-review.txt`) |
 | 2026-12-22 | Draft 0.6: `reflectionCheck`, in the CI too: the published class files, both rows, are read for reflection at run time (8). From the owner's roadmap of that day, phase 1, package 5 |
 | 2026-12-22 | Draft 0.7: live models (12), two new modules, 19 tests on the JVM and Node.js. From the owner's roadmap, phase 3, package 2 ("eine `Property` auf dem Server führt die `Property` im Browser nach"). ADR-W8 to ADR-W11. Nothing changed in the modules of 1.1 |
+| 2026-12-22 | Draft 0.8: `LiveSource.fed` (12.2, ADR-W12), for the live queries of Scala EE ORM 1.2: phase 3, package 3 of the roadmap ("zwei Browserfenster dieselbe Änderung ohne Neuladen") |
 
 ## 12. Live models (`com.anjunar.scalaee.websocket.live`)
 
@@ -449,6 +451,26 @@ it follows, however often they change.
 `LiveSources(make)` holds sources by a key, each while somebody follows it: `make` runs for the first who comes, on the
 connection's execution, and the source is dropped after the last who leaves. `update(key)` does nothing where nobody
 looks. `close` of either tells the clients that nothing more comes: a board that was deleted.
+
+**A source that is fed.** Where the state is somewhere else, in a database first of all, `update` has to be called
+wherever it changes. `LiveSource.fed(model, mapper)(start)` turns that round: `start` begins something that keeps the
+model as it should be, such as a live query of Scala EE ORM 1.2 (its architecture, 8.5), when the first comes who
+follows, and what it answers is closed when the last has left (ADR-W12):
+
+```scala
+val board = LiveSource.fed(new Board, mapper): board =>
+  db.live:
+    val tasks = Session.current.query[Task].orderBy(_.id.asc).list
+    board.update(_.tasks.setAll(tasks))
+```
+
+`start` gets the way to the model, a `LiveFeed`. Until its first `update` a follower is told nothing: the page keeps what
+it was rendered with, and never sees an empty model or what an earlier feed had left. The document is written before
+`update` ends, so a list that an entity loads when it is read is loaded in the query's session, and the query knows that
+it read it. Where a run fails, in the middle of `update` too, nobody is told anything until one goes well: a feed comes
+back, unlike the caller of `LiveSource.update`. A run that ends after the last has left changes nothing any more.
+Neither module knows the other; whatever is `AutoCloseable` can feed a source. `LiveSources` of fed sources is one query
+for each key that somebody looks at.
 
 ### 12.3 The endpoint and its messages
 

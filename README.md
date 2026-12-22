@@ -109,6 +109,17 @@ following.close()                                   // when the page is left
 compile. What goes over the wire is the difference, as JSON. The client connects again by itself, and then has every
 change it missed. A page that wants a change calls the application's API: the models go one way.
 
+A board that is in a database keeps itself up to date with a live query of
+[Scala EE ORM](https://github.com/anjunar/scala-ee-orm) 1.2, which runs while somebody looks at the board and again
+after each commit that changed something it read. Nothing else in the application has to know of it:
+
+```scala
+val board = LiveSource.fed(new Board, mapper): board =>
+  db.live:
+    val cards = Session.current.query[Card].orderBy(_.id.asc).list
+    board.update(_.cards.setAll(cards))
+```
+
 `mapper` is a `JsonMapper` of [Scala EE JSON Mapper](https://github.com/anjunar/scala-ee-json-mapper). Architecture,
 section 12, has the rest: who may follow what, slow clients, the messages.
 

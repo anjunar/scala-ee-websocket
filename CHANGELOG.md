@@ -7,6 +7,8 @@
   `LiveContract`), and the client for browsers, Node.js and the JVM (`LiveClient`), which connects again by itself;
   `scala-ee-websocket-live-server` has `LiveSource`, `LiveSources` and `LiveEndpoint`. Only what differs is sent, once for
   each `update`; a client that is slow gets fewer steps. A model that the contract does not have does not compile.
+  `LiveSource.fed` takes its model from something that runs while somebody looks, such as a live query of Scala EE ORM
+  1.2: `LiveSource.fed(new Board, mapper)(board => db.live(board.update(…)))`.
 * `reflectionCheck` reads the class files of the published JARs for reflection at run time.
 
 ## 1.1.0 (2026-12-13)

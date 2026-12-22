@@ -28,3 +28,21 @@ The page's program (minified, Brotli): 436.5 kB, with the client and its contrac
 
 Not run: Firefox, Safari, Windows, a proxy other than sbt dev's, the browsers' and Autobahn's checks of section 8 (the
 protocol did not change).
+
+Draft 0.8, 2026-12-22: sources that are fed (12.2, ADR-W12). sbt websocketLiveTests/test websocketLiveTestsJS/test: 23
+tests, all passed on the JVM and on Node.js (JavaScript). reflectionCheck: PASS. apiCheck with
+SCALA_EE_API_BASELINE=1.1.0: PASS, 0 problems.
+
+In Chrome: the same template, whose board is now fed by a live query of Scala EE ORM (its docs/live/report.md); the REST
+resource says nothing about the board any more. Two windows at one server on SQLite:
+
+  added in one, seen in the other after                     48, 10, 10 ms
+  ticked in one, seen in the other after                    28 ms
+  unticked in the other, seen in the first after            18 ms
+  removed by a third client by REST, gone after             18 ms
+  to another page and back, the server stopped and started: followed again
+
+Two servers on one PostgreSQL database with the ORM's ChangeRelay, a window at each: added at the first, seen at the
+second after 94, 24 and 20 ms; ticked at the second, seen at the first after 81 ms; renamed after 38 ms.
+
+Not run for this draft: WebAssembly, a native image, Firefox, Safari, Windows.
