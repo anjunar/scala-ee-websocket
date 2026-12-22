@@ -1,6 +1,6 @@
 # Scala EE WebSocket: architecture
 
-Draft 0.5, 2026-12-12. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
+Draft 0.6, 2026-12-22. A member of the Scala EE family, decided by the owner on 2026-12-08 (14:42 local, "Ja,
 beides Repos …"; `ANJUNAR-STACK-PLAN.md` Q-AS2, items A-W1 to A-W3; audit finding F-AS16). Ids: decisions `ADR-Wn`,
 open questions `Q-Wn`, deployment problems `WSnnn`, requests to siblings `XR-Wn`.
 
@@ -314,6 +314,10 @@ connections themselves.
   (how long a large message and a close take) and 7.13.1 and 7.13.2 (close codes 5000 and 65535, answered with 1002).
   For comparison, wstest's own echo server: 236 OK, 6 NON-STRICT, 3 INFORMATIONAL.
 
+`reflectionCheck`, in the CI too, reads the class files of the published JARs, for the JVM and for Scala.js, what
+Reflection generates included: no `java.lang.reflect`, no class loaded, created or found by its name, no method handle,
+no structural type (`project/ReflectionScan.scala`).
+
 ## 9. Decisions and open questions
 
 | Id | Decision |
@@ -349,3 +353,4 @@ connections themselves.
 | 2026-12-08 | Draft 0.3: Servlet's write time-out (A-S2, Servlet `d2a1785`). A failed write is remembered and reported when reading ends, `@OnError` then 1006, once; before, the JVM's race between the stuck writer and the reader could end with 1006 "ended without a close frame" and no `@OnError`. No close time-out after a close frame that failed. 5 unit tests on both platforms, `WriteTimeoutSuite` on the JVM; 104 tests; the browsers and Autobahn again on the JVM and Node.js against Servlet's new snapshot, all pass (8, `docs/evidence/write-timeout.txt`). XR-W2 to Servlet (Node.js) |
 | 2026-12-08 | Draft 0.4: XR-W2 done in Servlet `27e2a3c`; `WriteTimeoutSuite` on Node.js too (a paused `node:net` client), the flood fixture continues on a send's future where it does not complete at once; 106 tests; 6.4 rewritten for both platforms; the browsers and Autobahn again on the JVM and Node.js against Servlet `27e2a3c` (8, `docs/evidence/write-timeout.txt`) |
 | 2026-12-12 | Draft 0.5: the family's security review, on the owner's word ("Bitte alles beheben"). WS-1: `setAllowedOrigins`, the request's own origin by default (6.1). WS-2: a signed-in user's connections end with the HTTP session (7.2). WS-3: the outbox, its limit and the pause of reading (6.3, 6.4). WS-4, found on the way: one client could stop every timer of the JVM's server (6.6; `SlowClientSuite` failed before). `Session.sendText` no longer blocks on the JVM. XR-W3 to Servlet. The browsers and Autobahn again (8, `docs/evidence/security-review.txt`) |
+| 2026-12-22 | Draft 0.6: `reflectionCheck`, in the CI too: the published class files, both rows, are read for reflection at run time (8). From the owner's roadmap of that day, phase 1, package 5 |

@@ -107,6 +107,7 @@ Reflection and CDI come from Maven Central.
 ```text
 sbt websocketTests/test websocketTestsJS/test         # unit tests and the container's, on the JVM and Node.js
 sbt websocketCdiTests/test websocketCdiTestsJS/test   # endpoints as CDI beans
+sbt reflectionCheck                                   # no published class file uses reflection at run time
 sbt apiCheck                                          # MiMa and TASTy-MiMa
 sbt websocketTests/testServerClasspath websocketTestsJS/fastLinkJS
 pwsh -File websocket-tests/run-e2e.ps1 -Wstest <wstest>   # browsers and Autobahn over sockets

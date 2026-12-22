@@ -16,6 +16,7 @@
 //   websocketTests/test, websocketTestsJS/test   the unit tests (8)
 //   apiCheck           MiMa and TASTy-MiMa on the published modules (project/ApiCheck.scala, api-check/exclusions.txt);
 //                      SCALA_EE_API_BASELINE names the published release to compare with (none before 1.1)
+//   reflectionCheck    scans the published JARs for reflection at run time (project/ReflectionScan.scala)
 //
 // Release (docs/release.md): the version is in version.sbt; `publishAllLocal` publishes the published rows to the local
 // Ivy repository, `publishAllSigned` stages them signed for Maven Central, which only the owner runs.
@@ -190,6 +191,9 @@ lazy val apiFixtureV2 = project.in(file("api-check/fixtures/v2")).settings(name 
 // The published artifacts (docs/release.md): the API and the implementation, for the JVM and Scala.js.
 lazy val publishedProjects = Seq("websocketApi", "websocketApiJS", "websocket", "websocketJS")
 
+// No run-time reflection: the published JARs, scanned (project/ReflectionScan.scala).
+lazy val reflectionCheck = taskKey[Unit]("Reads the class files of the published JARs, both rows, and fails where one uses reflection at run time.")
+
 lazy val root = project
   .in(file("."))
   .aggregate((websocketApi.projectRefs ++ websocket.projectRefs ++ websocketTests.projectRefs ++ websocketCdiTests.projectRefs)*)
@@ -198,6 +202,11 @@ lazy val root = project
     notPublished,
     addCommandAlias("publishAllLocal", publishedProjects.map(_ + "/publishLocal").mkString(";", ";", "")),
     addCommandAlias("publishAllSigned", publishedProjects.map(_ + "/publishSigned").mkString(";", ";", "")),
+    reflectionCheck := Def.uncached {
+      val conv = fileConverter.value
+      val jars = (Compile / packageBin).all(ScopeFilter(inProjects(publishedProjects.map(LocalProject(_))*))).value
+      ReflectionScan.run(jars.map(j => conv.toPath(j).toFile), Nil, (ThisBuild / baseDirectory).value / "target" / "reflection-scan.txt", streams.value.log)
+    },
     // MiMa and TASTy-MiMa: the self-test, each published module against itself, against SCALA_EE_API_BASELINE.
     ApiCheck.apiCheck := Def.uncached {
       val conv = fileConverter.value
