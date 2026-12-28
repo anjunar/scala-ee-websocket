@@ -17,14 +17,14 @@ The family's entry on GitHub, with a link to every library: [anjunar/scala-ee](h
 
 ```scala
 // project/plugins.sbt
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.1.0")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "2.0.0")
 
 // build.sbt
 lazy val app = project
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(
     reflectionScope := ReflectionScope.Annotated, // the endpoints, and the configurators they name (@reflect)
-    libraryDependencies += "com.anjunar" %% "scala-ee-websocket" % "1.1.0"
+    libraryDependencies += "com.anjunar" %% "scala-ee-websocket" % "2.0.0"
   )
 ```
 
