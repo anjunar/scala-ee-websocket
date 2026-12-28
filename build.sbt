@@ -82,11 +82,11 @@ lazy val nodeLinking = Seq(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.C
 
 // Scala EE Servlet 1.1, for its upgrade seam (A-S5, F-AS10: `ProtocolUpgrade`, writes that report completion, reads
 // that report errors, an idle time-out, a shutdown hook).
-lazy val servletV = "1.1.0"
-lazy val cdiV     = "1.1.0"
+lazy val servletV = "2.0.0"
+lazy val cdiV     = "2.0.0"
 lazy val munitV   = "1.2.0"
 // The mapper of the live models (12); it brings Scala EE Property.
-lazy val jsonMapperV = "1.1.0"
+lazy val jsonMapperV = "2.0.0"
 
 /** The endpoint API (5). Its annotation classes carry `@reflect`, so that Reflection describes them and the endpoint
   * classes that carry them (`Annotated` scope).

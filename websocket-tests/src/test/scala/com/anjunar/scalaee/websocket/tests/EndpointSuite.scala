@@ -125,6 +125,24 @@ class EndpointSuite extends munit.FunSuite:
     assertEquals(second.events.drop(1).toSeq, Seq("error a message longer than 32 bytes", "close kitchen 1009 a message longer than 32 bytes"))
   }
 
+  test("a programmatic endpoint shares discovery, the model and the connection engine") {
+    import com.anjunar.scalaee.websocket.tests.programmatic.RoomSocket
+    val m = model[RoomSocket]
+    assertEquals(m.template.path, "/values/{room}")
+    assertEquals(m.maxMessageSize, 32L)
+    assert(m.onError.isEmpty)
+    val deployment = WebSocketDeploymentInfo().discover("com.anjunar.scalaee.websocket.tests.programmatic")
+    assertEquals(deployment.endpointClasses.map(_.name), Seq("RoomSocket"))
+    deployment.install(Servlets.deployment)
+    val endpoint = new RoomSocket
+    val run = new Run(m, endpoint)
+    run.transport.send(ClientFrames.text("hi"))
+    run.transport.send(ClientFrames.close(1000))
+    assertEquals(endpoint.events.toSeq, Seq("open kitchen", "message hi", "close"))
+    assert(run.sent.head == "1 echo hi")
+    assert(run.released)
+  }
+
   test("a text message for an endpoint without @OnMessage: 1003") {
     val run = new Run(model[QuietEndpoint], new QuietEndpoint)
     run.transport.send(ClientFrames.text("anyone?"))

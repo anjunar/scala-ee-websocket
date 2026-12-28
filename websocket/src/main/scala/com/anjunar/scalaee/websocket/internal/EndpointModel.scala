@@ -59,9 +59,12 @@ private[websocket] object EndpointModel:
     def problem(code: String, message: String): Unit = problems += DeploymentProblem(code, s"$name: $message")
 
     val annotation = d.annotation[ServerEndpoint]
-    if annotation.isEmpty then problem("WS101", "does not carry @ServerEndpoint")
-    val template = annotation.flatMap { a =>
-      PathTemplate.parse(a.value) match
+    val definitions = SocketRouteSource.discovered.filter(_.descriptor.id == d.id)
+    if annotation.isEmpty && definitions.isEmpty then problem("WS101", "does not carry @ServerEndpoint or have a socket route")
+    if definitions.size > 1 || (annotation.nonEmpty && definitions.nonEmpty) then problem("WS101", "has multiple endpoint definitions")
+    val definition = definitions.headOption
+    val template = definition.map(_.path).orElse(annotation.map(_.value)).flatMap { path =>
+      PathTemplate.parse(path) match
         case Right(t)  => Some(t)
         case Left(why) =>
           problem("WS101", why)
@@ -69,12 +72,12 @@ private[websocket] object EndpointModel:
     }
     val variables = template.map(_.variables.toSet).getOrElse(Set.empty)
 
-    val configurator = annotation.map(_.configurator).filter(_ != classOf[ServerEndpointConfig.Configurator]).flatMap { cls =>
+    val configurator = definition.flatMap(_.configurator).orElse(annotation.map(_.configurator).filter(_ != classOf[ServerEndpointConfig.Configurator]).flatMap { cls =>
       val found = Reflection.registry.forClass(cls.asInstanceOf[Class[Any]])
       if found.isEmpty then
         problem("WS107", s"its configurator ${cls.getName} is not described by Scala EE Reflection; mark it with @reflect or widen the reflection scope")
       found
-    }
+    })
 
     def callback(kind: String, methods: Seq[Method[Any]], allowed: Set[String]): Option[Callback] =
       if methods.size > 1 then
@@ -129,13 +132,19 @@ private[websocket] object EndpointModel:
           if ok then Some(new Callback(m, args)) else None
         }
 
-    def annotated(f: Method[Any] => Boolean): Seq[Method[Any]] = d.methods.filter(f)
-    val onOpen    = callback("OnOpen", annotated(_.isAnnotated[OnOpen]), Set("config"))
-    val messages  = annotated(_.isAnnotated[OnMessage])
+    def methods(name: String, f: Method[Any] => Boolean): Seq[Method[Any]] =
+      if definition.isEmpty then d.methods.filter(f)
+      else
+        val base = Reflection.of[Endpoint]
+        val parameters = base.methods.find(_.name == name).toVector.flatMap(_.parameters.map(_.tpe))
+        d.methods.filter(m => m.name == name && m.declaringClass.id != base.id && m.parameters.map(_.tpe) == parameters)
+    val onOpen    = callback("OnOpen", methods("onOpen", _.isAnnotated[OnOpen]), Set("config"))
+    val messages  = methods("onText", _.isAnnotated[OnMessage])
     val onMessage = callback("OnMessage", messages, Set("text"))
-    val maxSize   = messages.headOption.flatMap(_.annotation[OnMessage]).map(_.maxMessageSize).getOrElse(-1L)
-    val onClose   = callback("OnClose", annotated(_.isAnnotated[OnClose]), Set("reason"))
-    val onError   = callback("OnError", annotated(_.isAnnotated[OnError]), Set("error"))
+    val maxSize   = definition.map(_.maxMessageSize).orElse(messages.headOption.flatMap(_.annotation[OnMessage]).map(_.maxMessageSize)).getOrElse(-1L)
+    if definition.exists(_.maxMessageSize != -1L) && maxSize <= 0 then problem("WS104", "the maximum message size must be positive")
+    val onClose   = callback("OnClose", methods("onClose", _.isAnnotated[OnClose]), Set("reason"))
+    val onError   = callback("OnError", methods("onError", _.isAnnotated[OnError]), Set("error"))
 
     val found = problems.result()
     if found.nonEmpty then Left(found)

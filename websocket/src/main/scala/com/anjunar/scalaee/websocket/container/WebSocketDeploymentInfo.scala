@@ -6,7 +6,7 @@ import com.anjunar.scalaee.http.AllowedOrigins
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 import com.anjunar.scalaee.servlet.DispatcherType
 import com.anjunar.scalaee.servlet.container.{DeploymentException, DeploymentInfo, DeploymentProblem, Servlets}
-import com.anjunar.scalaee.websocket.ServerEndpoint
+import com.anjunar.scalaee.websocket.{ServerEndpoint, SocketRouteSource}
 import com.anjunar.scalaee.websocket.internal.{EndpointModel, PathTemplate, SessionConnections, UpgradeFilter}
 
 /** The WebSocket endpoints of a servlet deployment (docs/ARCHITECTURE.md 7.1; Undertow's `WebSocketDeploymentInfo`):
@@ -65,8 +65,8 @@ final class WebSocketDeploymentInfo:
   private def discoverIn(packages: Seq[String]): WebSocketDeploymentInfo =
     def inScope(d: ClassDescriptor[?]): Boolean =
       packages.isEmpty || packages.exists(p => d.packageName == p || d.packageName.startsWith(p + "."))
-    Reflection.registry.annotatedWith[ServerEndpoint]
-      .filter(inScope).sortBy(_.fullName).foreach(addEndpoint)
+    (Reflection.registry.annotatedWith[ServerEndpoint] ++ SocketRouteSource.discovered.map(_.descriptor))
+      .filter(inScope).distinctBy(_.id).sortBy(_.fullName).foreach(addEndpoint)
     this
 
   def setMaxMessageSize(bytes: Long): WebSocketDeploymentInfo =

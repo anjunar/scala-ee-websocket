@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.2.0 (not released)
+## 2.0.0 (2026-12-28)
+
+- Support programmatic endpoints and route definitions through the existing deployment and dispatch models.
 
 * **Live models**, new (`docs/ARCHITECTURE.md` 12): a model of properties that the server holds and that pages follow,
   whose properties drive theirs. `scala-ee-websocket-live` has the contract, a trait for both sides (`@Live`,
